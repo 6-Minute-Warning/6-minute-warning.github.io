@@ -403,6 +403,22 @@ service cloud.firestore {
       allow create: if isManager() && validAudit() && matchesChange();
     }
 
+    function validApiKey(id) {
+      let d = request.resource.data;
+      return id.matches('^[0-9a-f]{64}$')
+        && d.keys().hasOnly(['label', 'hint', 'createdBy', 'createdAt', 'lastUsedAt'])
+        && d.label is string && d.label.trim().size() > 0 && d.label.size() <= 80
+        && d.hint is string && d.hint.size() == 4
+        && d.createdBy == email() && d.createdAt == request.time
+        && d.lastUsedAt == null;
+    }
+
+    // Keys for the assistant API, kept under the SHA-256 of the whole key. The function marks lastUsedAt with the Admin SDK.
+    match /apiKeys/{id} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() && validApiKey(id);
+    }
+
     match /pushTokens/{id} {
       allow create, update: if isMember() && validPushToken();
       allow delete: if isMember() && resource.data.email == email();

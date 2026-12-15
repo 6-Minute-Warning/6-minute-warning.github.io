@@ -84,6 +84,28 @@ jobs:
       - run: mv app/dist/6mw-backstage.apk app/dist/6mw.apk
       - run: npx -y firebase-tools@15 functions:artifacts:setpolicy --location northamerica-northeast1 --days 1 --force --project six-minute-warning --non-interactive
       - run: npx -y firebase-tools@15 deploy --only hosting,firestore:rules,functions --project six-minute-warning --non-interactive --force
+      # The org policy refuses an allUsers invoker, so the assistant API is reachable only with Cloud Run's invoker check off;
+      # the API checks its own keys. Set it again after every deploy so a deploy can never turn it back on (6MW-104).
+      - name: Keep the assistant API reachable
+        run: gcloud run services update assistant --region northamerica-northeast1 --project six-minute-warning --no-invoker-iam-check --quiet
+      # A well-formed key nobody made makes the function look it up in Firestore and answer its own 401. Google's 401 or 403
+      # means the invoker check is on; a 500 means the runtime account cannot read Firestore.
+      - name: Check the assistant API answers and reads Firestore
+        run: |
+          url=https://northamerica-northeast1-six-minute-warning.cloudfunctions.net/assistant
+          key="6mw_$(printf '0%.0s' $(seq 64))"
+          for try in 1 2 3 4 5 6; do
+            code=$(curl -s -o reply.json -w '%{http_code}' -X POST -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{"action":"list","collection":"gigs"}' "$url")
+            if [ "$code" = 401 ] && grep -q 'API key' reply.json; then echo "The assistant API answers and reads Firestore."; exit 0; fi
+            echo "Try $try: HTTP $code $(head -c 200 reply.json)"
+            sleep 10
+          done
+          if [ "$code" = 500 ]; then
+            echo "::error::The assistant cannot read Firestore. Grant the runtime account roles/datastore.user: gcloud projects add-iam-policy-binding six-minute-warning --member serviceAccount:56775590825-compute@developer.gserviceaccount.com --role roles/datastore.user --condition None"
+          else
+            echo "::error::Google refused the call before the assistant saw it. Turn the invoker check off: gcloud run services update assistant --region northamerica-northeast1 --project six-minute-warning --no-invoker-iam-check"
+          fi
+          exit 1
 
   apk:
     if: github.event.action != 'closed' && github.event_name != 'schedule'

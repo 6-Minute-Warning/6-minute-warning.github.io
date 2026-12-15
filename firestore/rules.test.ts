@@ -654,6 +654,58 @@ describe('the audit trail', () => {
   })
 })
 
+describe('API keys', () => {
+  const ADMIN = 'admin@example.com'
+  const ID = 'a'.repeat(64)
+  const key = (by = ADMIN, extra: Record<string, unknown> = {}) => ({ label: 'Muse', hint: 'b4c1', createdBy: by, createdAt: serverTimestamp(), lastUsedAt: null, ...extra })
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `apiKeys/${'f'.repeat(64)}`), { label: 'Old', hint: '9f2e', createdBy: ADMIN, createdAt: new Date(), lastUsedAt: null })
+    })
+  })
+
+  it('admins make, list and revoke keys', async () => {
+    const db = as(ADMIN)
+    await assertSucceeds(setDoc(doc(db, `apiKeys/${ID}`), key()))
+    await assertSucceeds(getDocs(collection(db, 'apiKeys')))
+    await assertSucceeds(deleteDoc(doc(db, `apiKeys/${ID}`)))
+  })
+
+  it('the owner can make one without a users record', async () => {
+    await assertSucceeds(setDoc(doc(as(OWNER), `apiKeys/${ID}`), key(OWNER)))
+  })
+
+  it('managers, members and strangers cannot see or touch them', async () => {
+    for (const who of ['manager@example.com', 'member@example.com', 'stranger@example.com']) {
+      const db = as(who)
+      await assertFails(getDocs(collection(db, 'apiKeys')))
+      await assertFails(getDoc(doc(db, `apiKeys/${'f'.repeat(64)}`)))
+      await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(who)))
+      await assertFails(deleteDoc(doc(db, `apiKeys/${'f'.repeat(64)}`)))
+    }
+    await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'apiKeys')))
+  })
+
+  it('a key is kept only under a SHA-256 id, with a label, a four-character hint and its maker', async () => {
+    const db = as(ADMIN)
+    await assertFails(setDoc(doc(db, 'apiKeys/6mw_plain-key'), key()))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(ADMIN, { label: '  ' })))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(ADMIN, { label: 'x'.repeat(81) })))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(ADMIN, { hint: '6mw_b4c1' })))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key('manager@example.com')))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(ADMIN, { createdAt: new Date(2020, 0, 1) })))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(ADMIN, { lastUsedAt: serverTimestamp() })))
+    await assertFails(setDoc(doc(db, `apiKeys/${ID}`), key(ADMIN, { key: '6mw_plain-key' })))
+  })
+
+  it('nobody edits a key: the function alone marks when it was used', async () => {
+    const db = as(ADMIN)
+    await assertFails(updateDoc(doc(db, `apiKeys/${'f'.repeat(64)}`), { label: 'Renamed' }))
+    await assertFails(updateDoc(doc(db, `apiKeys/${'f'.repeat(64)}`), { lastUsedAt: serverTimestamp() }))
+  })
+})
+
 describe('booking inquiries', () => {
   const inquiry = { name: 'Jane Doe', email: 'jane@example.com', message: 'Our wedding', status: 'new', source: 'website' }
   const handled = (status: string, by = 'manager@example.com') => ({ status, handledBy: by, handledAt: serverTimestamp() })

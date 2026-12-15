@@ -122,15 +122,22 @@ Brett's assistant, a person or an AI agent, adds gig requests without the web ap
 
 The assistant calls the assistant API, a Cloud Function, with an API key. It does not sign in to Backstage and has no `users/` record.
 
-### Getting the key
+### Getting a key
 
-The key lives in Secret Manager as `ASSISTANT_API_KEY`. Whoever has Firebase access to the project prints it with:
+An admin makes one on Access, under API keys: say what it is for (`Muse`, `Calendar import script`) and press Make key. The key, `6mw_` and 64 hex characters, shows once, with Copy key; give it to the program as `BACKSTAGE_API_KEY`. Each program gets its own key, so one can be cut off without touching the others, and the Assistant activity page names the key behind every change.
 
-```
-npx firebase functions:secrets:access ASSISTANT_API_KEY --project six-minute-warning
-```
+Backstage keeps only `apiKeys/{id}`, where the id is the SHA-256 of the whole key, with `label`, `hint` (the last 4 characters, shown as "ends …b4c1"), `createdBy`, `createdAt` and `lastUsedAt`, which the function sets on every call. Only admins read, make or delete these records, and nobody edits one; `firestore/rules.test.ts` covers that. Revoke deletes the record, and the function looks the key up on every call, so the next call with it gets 401. No deploy is needed for either.
 
-Give it to the assistant as `BACKSTAGE_API_KEY`. To rotate it, run `npx firebase functions:secrets:set ASSISTANT_API_KEY --project six-minute-warning` and redeploy (merge to `main`, or `firebase deploy --only functions`); the old key stops working once the new revision serves. To cut the assistant off, disable the secret version or delete the function.
+A lost key is not recovered: revoke it and make another.
+
+#### The shared key, until Muse moves
+
+Before named keys, every holder shared one key in Secret Manager, `ASSISTANT_API_KEY`. It still works, and its changes are recorded as `Shared key`. To move Muse over:
+
+1. On Access, under API keys, make a key labelled `Muse` and copy it.
+2. Set Muse's `BACKSTAGE_API_KEY` to it.
+3. Check Muse's next call works: the key's row on Access says "Last used just now", and Assistant activity shows `assistant (Muse)` on its changes.
+4. Retire the shared key: take `secrets: [apiKey]`, `defineSecret` and the `SHARED` fallback out of `functions/src/index.ts` and `functions/src/auth.ts`, merge, then delete the secret with `npx firebase functions:secrets:destroy ASSISTANT_API_KEY --project six-minute-warning`. Until then, whoever has Firebase access prints it with `npx firebase functions:secrets:access ASSISTANT_API_KEY --project six-minute-warning`.
 
 ### Sending a request
 
@@ -184,7 +191,7 @@ One HTTPS function, `assistant`, in `functions/src/`. Every call is `POST` with 
 https://northamerica-northeast1-six-minute-warning.cloudfunctions.net/assistant
 ```
 
-The function runs with the Admin SDK, so Firestore rules do not apply to it. It enforces its own limits instead. It reads and writes the collections in the table below, never `users/`, `pushTokens/` or `audit/`. Each write runs in a transaction that reads the document, applies the change and writes an `audit/{id}` record in the same commit, so the audit does not depend on the caller. The record is `{ path, before, after, by: "assistant", at, reason }`; `at` is the commit time, `reason` is required (1 to 500 characters) and the Assistant activity page and Undo read it unchanged. A change that leaves the document as it was writes no record. A request that fails writes nothing.
+The function runs with the Admin SDK, so Firestore rules do not apply to it. It enforces its own limits instead. It reads and writes the collections in the table below, never `users/`, `pushTokens/`, `apiKeys/` or `audit/`. Each write runs in a transaction that reads the document, applies the change and writes an `audit/{id}` record in the same commit, so the audit does not depend on the caller. The record is `{ path, before, after, by: "assistant", at, reason, key, keyLabel }`; `key` is the id of the API key that made the call (`ASSISTANT_API_KEY` for the shared key) and `keyLabel` its label then, which Assistant activity shows as `assistant (Muse)`; `at` is the commit time, `reason` is required (1 to 500 characters) and the Assistant activity page and Undo read it unchanged. A change that leaves the document as it was writes no record. A request that fails writes nothing.
 
 The function refuses a gig without a name and a `YYYY-MM-DD` date, a tour without a name, `start` and `end` in order and a `days` list, and any change to an existing `events/` entry. Other shapes are the caller's to keep; the app's own rules still apply when a manager later edits the record.
 
@@ -196,7 +203,7 @@ The function refuses a gig without a name and a `YYYY-MM-DD` date, a tour withou
 | `set`, `update`, `delete` | `path`, `data` (not for delete), `now`, `reason`, `dryRun` | `audit` (path to audit id), `docs` (path to the saved document) |
 | `commit` | `changes: [{op, path, data, now}]` (up to 200), `reason`, `dryRun` | as above; all or nothing |
 
-`update` merges top-level or dotted keys into the document (`"money.fee": 3200`); `{"$delete": true}` removes a field. `set` replaces the whole document. `now` lists fields set to the commit time (`at`, `createdAt`, `handledAt`); the audit copy gets the same value. `{"$time": "2026-10-01T19:00:00Z"}` writes a timestamp, and timestamps come back in that form. `where` ops are `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` and `array-contains`. `dryRun: true` returns each change's `before` and `after` and saves nothing. Errors are `{ "error": "..." }` with 400 for a bad request, 401 for a missing or wrong key, 404 for a missing document and 409 for an event log entry.
+`update` merges top-level or dotted keys into the document (`"money.fee": 3200`); `{"$delete": true}` removes a field. `set` replaces the whole document. `now` lists fields set to the commit time (`at`, `createdAt`, `handledAt`); the audit copy gets the same value. `{"$time": "2026-10-01T19:00:00Z"}` writes a timestamp, and timestamps come back in that form. `where` ops are `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` and `array-contains`. `dryRun: true` returns each change's `before` and `after` and saves nothing. Errors are `{ "error": "..." }` with 400 for a bad request, 401 for a missing, wrong or revoked key, 404 for a missing document and 409 for an event log entry.
 
 Cloud Functions logs hold the server side. `functions/test/assistant.test.ts` covers the API against the Firestore emulator, including a check that its collection list matches the audit path rule in `firestore/firestore.rules`.
 
@@ -295,7 +302,14 @@ The tour page shows a strip of days, each with the lineup dial filling toward si
 
 ## Deploys
 
-Merging to `main` deploys Backstage to https://six-minute-warning.web.app, releases the Firestore rules and deploys the Cloud Functions. Pull requests get their own preview URL, and CI adds that URL to the Firebase sign-in domains so people can log in on it. CI authenticates through workload identity federation, so no service account key exists. The `github-deploy` service account holds the roles a functions deploy needs: Cloud Functions Admin, Cloud Run Admin, Service Account User, Secret Manager Admin, Artifact Registry Admin and Cloud Scheduler Admin. `npm test` runs the functions tests against the Firestore emulator along with the rules tests.
+Merging to `main` deploys Backstage to https://six-minute-warning.web.app, releases the Firestore rules and deploys the Cloud Functions. Pull requests get their own preview URL, and CI adds that URL to the Firebase sign-in domains so people can log in on it. CI authenticates through workload identity federation, so no service account key exists. The `github-deploy` service account holds the roles a functions deploy needs: Cloud Functions Admin, Cloud Run Admin, Service Account User, Secret Manager Admin, Artifact Registry Admin and Cloud Scheduler Admin. `npm run test:rules` runs the rules tests and the functions tests against the Firestore emulator (Java needed); CI runs them on every pull request.
+
+Two settings outside the deploy keep the assistant API reachable (6MW-104):
+
+1. Cloud Run's invoker check is off on the `assistant` service. The 6minutewarning.com org policy refuses an `allUsers` invoker, so with the check on, Google answers 401 before the function sees the key. CI runs `gcloud run services update assistant --region northamerica-northeast1 --no-invoker-iam-check` after every deploy, so a deploy cannot turn it back on.
+2. The function's runtime account, `56775590825-compute@developer.gserviceaccount.com`, holds `roles/datastore.user`, without which every Firestore read is a 500. A deploy does not change project IAM, and `github-deploy` cannot grant roles, so this was granted once by hand.
+
+After that, CI calls the API with a well-formed key nobody made. The function looks it up in Firestore and answers its own 401, which proves both settings; any other answer fails the job with the command that fixes it.
 
 ## Roles
 
@@ -305,7 +319,7 @@ Merging to `main` deploys Backstage to https://six-minute-warning.web.app, relea
 | Music director | Same as singer, plus set how many rehearsals each gig needs, with a to-do on Home when a lineup fills or changes |
 | Scheduler (a job on Roster, on any role) | Book, edit and cancel rehearsals |
 | Manager | All of the above, plus create and delete gigs, edit money, contract state and presenter contacts, and manage the roster, venues and payments |
-| Admin | All of the above, plus grant and remove sign-in access |
+| Admin | All of the above, plus grant and remove sign-in access, and make and revoke API keys |
 
 ## View as
 

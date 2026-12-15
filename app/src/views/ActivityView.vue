@@ -60,7 +60,7 @@ async function undo(entry: AuditEntry) {
           <span v-if="e.where.parent" class="muted"> · {{ e.where.parent }}</span>
         </h2>
         <p class="reason">“{{ e.reason }}”</p>
-        <p class="muted by">{{ e.by }} · <code>{{ e.path }}</code></p>
+        <p class="muted by">{{ e.by }}<template v-if="e.keyLabel"> ({{ e.keyLabel }})</template> · <code>{{ e.path }}</code></p>
         <details v-if="e.kind !== 'changed'" class="fields">
           <summary>{{ e.changes.length }} {{ e.changes.length === 1 ? 'field' : 'fields' }} {{ e.kind === 'created' ? 'added' : 'removed' }}</summary>
           <ul class="diff">

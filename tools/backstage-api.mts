@@ -18,7 +18,7 @@ export function fail(message: string): never {
 /** Posts one action to the assistant endpoint and returns the JSON reply. */
 export async function api(body: Json): Promise<Json> {
   const key = process.env.BACKSTAGE_API_KEY?.trim()
-  if (!key) fail('Set BACKSTAGE_API_KEY. Print it with: npx firebase functions:secrets:access ASSISTANT_API_KEY --project six-minute-warning')
+  if (!key) fail('Set BACKSTAGE_API_KEY. An admin makes one in Backstage on Access, under API keys.')
   const url = process.env.BACKSTAGE_API_URL?.trim() || DEFAULT_ENDPOINT
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) }).catch((e: Error) =>
     fail(`Could not reach ${url}: ${e.message}`),

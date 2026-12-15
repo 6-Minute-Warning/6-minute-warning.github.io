@@ -6,6 +6,9 @@ export const COLLECTIONS = ['gigs', 'tours', 'contracts', 'payments', 'people', 
 export const SUBCOLLECTIONS = ['answers', 'expenses', 'replies'] as const
 
 export const AUDIT = 'audit'
+export const API_KEYS = 'apiKeys'
+/** A key made on the Access page: `6mw_` and 64 hex characters. */
+export const KEY_PATTERN = /^6mw_[0-9a-f]{64}$/
 export const EVENTS = 'events'
 
 export const READ_ACTIONS = ['get', 'list', 'query'] as const
