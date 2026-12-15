@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { Timestamp, type Firestore, type Query } from 'firebase-admin/firestore'
+import type { Caller } from './auth'
 import { fromJson, merge, same, stamp, toJson, type Data } from './codec'
 import {
   ASSISTANT_NAME, AUDIT, COLLECTION_PATH, DAY, DOC_PATH, EVENTS, LIMITS, QUERY_OPS, READ_ACTIONS, WRITE_ACTIONS, type WriteOp,
@@ -86,7 +87,7 @@ function readReason(body: Data): string {
   return reason
 }
 
-async function commit(db: Firestore, changes: Change[], reason: string, nowTs: Timestamp, dryRun: boolean) {
+async function commit(db: Firestore, changes: Change[], reason: string, caller: Caller, nowTs: Timestamp, dryRun: boolean) {
   const paths = changes.map((c) => c.path)
   if (new Set(paths).size !== paths.length) bad('The same document appears twice in one commit.')
   const refs = paths.map((p) => db.doc(p))
@@ -114,7 +115,7 @@ async function commit(db: Firestore, changes: Change[], reason: string, nowTs: T
       audit[c.path] = id
       if (after) tx.set(db.doc(c.path), after)
       else tx.delete(db.doc(c.path))
-      tx.create(db.collection(AUDIT).doc(id), { path: c.path, before: was, after, by: ASSISTANT_NAME, at: nowTs, reason })
+      tx.create(db.collection(AUDIT).doc(id), { path: c.path, before: was, after, by: ASSISTANT_NAME, at: nowTs, reason, key: caller.key, keyLabel: caller.label })
     }
     return { audit, docs: Object.fromEntries(plan.map(({ c, after }) => [c.path, toJson(after)])) }
   })
@@ -141,7 +142,7 @@ function applyQuery(db: Firestore, body: Data): Query {
 
 const row = (id: string, path: string, data: Data) => ({ id, path, ...(toJson(data) as Data) })
 
-export async function handle(db: Firestore, body: unknown, now: Timestamp = Timestamp.now()): Promise<unknown> {
+export async function handle(db: Firestore, body: unknown, caller: Caller, now: Timestamp = Timestamp.now()): Promise<unknown> {
   if (!isObject(body)) return bad('Send a JSON object with an "action".')
   const action = body.action
   const known = [...READ_ACTIONS, ...WRITE_ACTIONS] as readonly unknown[]
@@ -157,5 +158,5 @@ export async function handle(db: Firestore, body: unknown, now: Timestamp = Time
     const snap = await (action === 'list' ? db.collection(collectionPath(body.collection)).limit(LIMITS.list) : applyQuery(db, body)).get()
     return { docs: snap.docs.map((d) => row(d.id, d.ref.path, d.data() as Data)) }
   }
-  return commit(db, readChanges(body), readReason(body), now, body.dryRun === true)
+  return commit(db, readChanges(body), readReason(body), caller, now, body.dryRun === true)
 }

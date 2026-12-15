@@ -9,6 +9,8 @@ export interface AuditEntry {
   at?: { toDate(): Date } | null
   reason: string
   undoOf?: string
+  /** Which API key made an assistant change: its label, kept on the record since only admins read keys. */
+  keyLabel?: string
 }
 
 export interface FieldChange {

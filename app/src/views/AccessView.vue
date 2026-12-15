@@ -4,9 +4,11 @@ import { collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp
 import AppHeader from '@/components/AppHeader.vue'
 import { db } from '@/lib/firebase'
 import { isValidEmail, normalizeEmail, roleLabels, roles, type AccessRecord, type Role } from '@/lib/access'
+import { cleanLabel, keyId, keysSummary, labelProblem, newKey, sortKeys, usedText, type ApiKey } from '@/lib/apiKeys'
 import { importWrites, jobLabels, personId, planImport, type ImportPlan, type ImportedPerson, type PersonRecord, type PlannedPerson } from '@/lib/people'
 import { useCollection } from '@/lib/db'
 import { useAuth } from '@/stores/auth'
+import { useToast } from '@/stores/toast'
 
 type UserRow = AccessRecord & { email: string; person?: string }
 
@@ -87,6 +89,49 @@ async function addPerson() {
   } catch (e) {
     formError.value = e instanceof Error ? e.message : String(e)
   }
+}
+
+const toast = useToast()
+const { rows: keyRows, error: keysError } = useCollection<Omit<ApiKey, 'id'>>('apiKeys')
+const keys = computed(() => sortKeys(keyRows.value))
+const keyLabel = ref('')
+const keyError = ref('')
+const making = ref(false)
+const fresh = ref<{ key: string; label: string } | null>(null)
+const copied = ref(false)
+const madeOn = (k: ApiKey) => k.createdAt?.toMillis() ? new Date(k.createdAt.toMillis()).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : 'just now'
+
+async function makeKey() {
+  keyError.value = labelProblem(keyLabel.value, keys.value)
+  if (keyError.value) return
+  const label = cleanLabel(keyLabel.value)
+  const key = newKey()
+  making.value = true
+  try {
+    await setDoc(doc(db, 'apiKeys', await keyId(key)), { label, hint: key.slice(-4), createdBy: auth.email, createdAt: serverTimestamp(), lastUsedAt: null })
+    fresh.value = { key, label }
+    copied.value = false
+    keyLabel.value = ''
+  } catch (e) {
+    keyError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    making.value = false
+  }
+}
+
+async function copyKey() {
+  if (!fresh.value) return
+  try {
+    await navigator.clipboard.writeText(fresh.value.key)
+    copied.value = true
+  } catch {
+    toast.show('Copying was blocked. Select the key and copy it by hand.', 'error')
+  }
+}
+
+function revokeKey(k: ApiKey) {
+  if (!window.confirm(`Revoke the key for ${k.label}? Anything using it is refused from its next call.`)) return
+  return toast.run(`Revoked the key for ${k.label}.`, () => deleteDoc(doc(db, 'apiKeys', k.id)))
 }
 
 const { rows: roster, ready: rosterReady } = useCollection<PersonRecord>('people')
@@ -222,6 +267,43 @@ async function applyImport() {
       <button type="submit" class="btn">Add</button>
       <p v-if="formError" class="error" role="alert">✕ {{ formError }}</p>
     </form>
+
+    <h2>API keys</h2>
+    <details class="card keys" :open="!!fresh">
+      <summary>{{ keysSummary(keys) }}</summary>
+      <p class="muted small">
+        A key lets a program such as Muse read and change Backstage records through the assistant API without signing in.
+        Each change it makes is listed under Assistant activity with the key's name.
+      </p>
+      <p v-if="keysError" class="error" role="alert">✕ {{ keysError }}</p>
+      <ul v-if="keys.length" class="key-list">
+        <li v-for="k in keys" :key="k.id">
+          <div>
+            <p><strong>{{ k.label }}</strong> <span class="muted">· ends …{{ k.hint }}</span></p>
+            <p class="small muted">{{ usedText(k) }} · made {{ madeOn(k) }} by {{ k.createdBy }}</p>
+          </div>
+          <button type="button" class="btn btn--ghost btn--small" :aria-label="`Revoke the key for ${k.label}`" @click="revokeKey(k)">Revoke</button>
+        </li>
+      </ul>
+      <div v-if="fresh" class="fresh" role="status">
+        <p><strong>Copy the key for {{ fresh.label }} now.</strong> Backstage keeps only a fingerprint of it, so it cannot show it again.</p>
+        <code class="key">{{ fresh.key }}</code>
+        <p class="small muted">Give it to the program as <code>BACKSTAGE_API_KEY</code>.</p>
+        <div class="row">
+          <button type="button" class="btn" @click="copyKey">{{ copied ? 'Copied ✓' : 'Copy key' }}</button>
+          <button type="button" class="btn btn--ghost" @click="fresh = null">Done</button>
+        </div>
+      </div>
+      <form v-else class="make" @submit.prevent="makeKey">
+        <label>
+          What is it for?
+          <input v-model="keyLabel" autocomplete="off" placeholder="Muse, a calendar script…" :maxlength="100" />
+        </label>
+        <button type="submit" class="btn" :disabled="making">{{ making ? 'Making…' : 'Make key' }}</button>
+        <p v-if="keyError" class="error" role="alert">✕ {{ keyError }}</p>
+      </form>
+      <p class="small muted">The old shared key, <code>ASSISTANT_API_KEY</code> in Secret Manager, also works until Muse moves to a key made here.</p>
+    </details>
 
     <h2>Import from Notion</h2>
     <div class="card">
@@ -377,6 +459,91 @@ label {
 
 .keep input {
   margin-top: 4px;
+}
+
+.keys summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 0;
+}
+
+.keys[open] summary {
+  margin-bottom: 8px;
+}
+
+.key-list {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
+
+.key-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.key-list li:last-child {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.key-list p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.key-list .btn--small {
+  min-height: 44px;
+  flex: none;
+}
+
+.make {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.make label {
+  flex: 1 1 220px;
+}
+
+.make .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.fresh {
+  margin: 16px 0;
+  padding: 16px;
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 12px;
+}
+
+.fresh p {
+  margin: 0;
+}
+
+.fresh .key {
+  display: block;
+  padding: 12px;
+  background: var(--color-bg);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 0.95rem;
+}
+
+.fresh .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .warn {

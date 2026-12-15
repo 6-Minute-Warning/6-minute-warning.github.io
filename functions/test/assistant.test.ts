@@ -4,7 +4,7 @@ import { initializeApp } from 'firebase-admin/app'
 import { Timestamp, getFirestore } from 'firebase-admin/firestore'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ApiError, handle } from '../src/assistant'
-import { keyMatches } from '../src/auth'
+import { identify, keyId, keyMatches, SHARED, type Caller } from '../src/auth'
 import { COLLECTIONS, SUBCOLLECTIONS } from '../src/constants'
 
 initializeApp({ projectId: 'demo-6mw' })
@@ -12,7 +12,8 @@ const db = getFirestore()
 const NOW = Timestamp.fromDate(new Date('2026-10-08T18:00:00Z'))
 
 const gig = { name: 'Gala', date: '2026-12-05', stage: 'tentative', money: { fee: 100, deposit: 0 } }
-const run = (body: unknown) => handle(db, body, NOW) as Promise<{ audit: Record<string, string>; docs: Record<string, unknown>; doc?: Record<string, unknown> }>
+const MUSE: Caller = { key: 'f'.repeat(64), label: 'Muse' }
+const run = (body: unknown, caller: Caller = MUSE) => handle(db, body, caller, NOW) as Promise<{ audit: Record<string, string>; docs: Record<string, unknown>; doc?: Record<string, unknown> }>
 const fails = async (body: unknown, status: number) => {
   const err = await run(body).then(() => null, (e: unknown) => e)
   expect(err).toBeInstanceOf(ApiError)
@@ -20,7 +21,7 @@ const fails = async (body: unknown, status: number) => {
 }
 
 async function clear() {
-  for (const c of [...COLLECTIONS, 'audit']) await db.recursiveDelete(db.collection(c))
+  for (const c of [...COLLECTIONS, 'audit', 'apiKeys']) await db.recursiveDelete(db.collection(c))
 }
 
 beforeEach(clear)
@@ -30,7 +31,7 @@ describe('writes', () => {
     const res = await run({ action: 'set', path: 'gigs/g1', data: gig, reason: 'New request' })
     const id = res.audit['gigs/g1']
     const row = (await db.doc(`audit/${id}`).get()).data()!
-    expect(row).toMatchObject({ path: 'gigs/g1', before: null, by: 'assistant', reason: 'New request' })
+    expect(row).toMatchObject({ path: 'gigs/g1', before: null, by: 'assistant', reason: 'New request', key: MUSE.key, keyLabel: 'Muse' })
     expect(row.after).toEqual(gig)
     expect(row.at.isEqual(NOW)).toBe(true)
     expect((await db.doc('gigs/g1').get()).data()).toEqual(gig)
@@ -110,10 +111,11 @@ describe('writes', () => {
 
 describe('refusals', () => {
   it('needs a reason', () => fails({ action: 'set', path: 'gigs/g1', data: gig }, 400))
-  it('refuses users, audit and push tokens', async () => {
-    for (const path of ['users/a@b.c', 'audit/x', 'pushTokens/x']) await fails({ action: 'set', path, data: {}, reason: 'x' }, 400)
+  it('refuses users, audit, push tokens and API keys', async () => {
+    for (const path of ['users/a@b.c', 'audit/x', 'pushTokens/x', `apiKeys/${'a'.repeat(64)}`]) await fails({ action: 'set', path, data: {}, reason: 'x' }, 400)
     await fails({ action: 'get', path: 'users/a@b.c' }, 400)
     await fails({ action: 'list', collection: 'audit' }, 400)
+    await fails({ action: 'list', collection: 'apiKeys' }, 400)
   })
   it('refuses a gig the app could not open', () => fails({ action: 'set', path: 'gigs/g1', data: { name: 'No date' }, reason: 'x' }, 400))
   it('refuses a tour that ends before it starts', () =>
@@ -153,6 +155,48 @@ describe('key check', () => {
     expect(keyMatches('abc', 'abc')).toBe(false)
     expect(keyMatches(undefined, 'abc')).toBe(false)
     expect(keyMatches('Bearer ', '')).toBe(false)
+  })
+})
+
+describe('named keys', () => {
+  const KEY = `6mw_${'0123456789abcdef'.repeat(4)}`
+  const auth = (key: string) => identify(db, `Bearer ${key}`, 'shared-secret')
+
+  beforeEach(async () => {
+    await db.doc(`apiKeys/${keyId(KEY)}`).set({ label: 'Muse', hint: KEY.slice(-4), createdBy: 'brett@6minutewarning.com', createdAt: NOW, lastUsedAt: null })
+  })
+
+  it('keeps a key under the SHA-256 of the whole key', () => {
+    // The same vector is in app/src/__tests__/apiKeys.spec.ts, so the browser and the function agree on the id.
+    expect(keyId(`6mw_${'0'.repeat(64)}`)).toBe('da7a9b097dd7120898833a0c56a60ff1f4bf4184f7994b327986f3b1fb8d5ff4')
+  })
+
+  it('accepts a stored key, names it and marks when it was used', async () => {
+    expect(await auth(KEY)).toEqual({ key: keyId(KEY), label: 'Muse' })
+    expect((await db.doc(`apiKeys/${keyId(KEY)}`).get()).get('lastUsedAt')).toBeInstanceOf(Timestamp)
+  })
+
+  it('refuses a revoked key on its next call', async () => {
+    expect(await auth(KEY)).not.toBeNull()
+    await db.doc(`apiKeys/${keyId(KEY)}`).delete()
+    expect(await auth(KEY)).toBeNull()
+  })
+
+  it('refuses a well-formed key nobody made, and anything not sent as Bearer', async () => {
+    expect(await auth(`6mw_${'1'.repeat(64)}`)).toBeNull()
+    expect(await identify(db, KEY, 'shared-secret')).toBeNull()
+    expect(await identify(db, undefined, 'shared-secret')).toBeNull()
+  })
+
+  it('still takes the shared ASSISTANT_API_KEY, recorded as the shared key', async () => {
+    expect(await auth('shared-secret')).toEqual(SHARED)
+    expect(await auth('wrong-secret')).toBeNull()
+    expect(await identify(db, `Bearer ${KEY}`, '')).not.toBeNull()
+  })
+
+  it('records the key behind each audit row', async () => {
+    const res = await run({ action: 'set', path: 'venues/v1', data: { name: 'Hall' }, reason: 'New venue' }, SHARED)
+    expect((await db.doc(`audit/${res.audit['venues/v1']}`).get()).data()).toMatchObject({ key: 'ASSISTANT_API_KEY', keyLabel: 'Shared key' })
   })
 })
 

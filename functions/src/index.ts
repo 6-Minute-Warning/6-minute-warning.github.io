@@ -3,7 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { defineSecret } from 'firebase-functions/params'
 import { onRequest } from 'firebase-functions/v2/https'
 import { ApiError, handle } from './assistant'
-import { keyMatches } from './auth'
+import { identify } from './auth'
 import { API_KEY_SECRET, REGION } from './constants'
 
 initializeApp()
@@ -14,12 +14,14 @@ export const assistant = onRequest({ region: REGION, secrets: [apiKey], cors: fa
     res.status(405).json({ error: 'Send a POST with a JSON body.' })
     return
   }
-  if (!keyMatches(req.get('authorization'), apiKey.value())) {
-    res.status(401).json({ error: 'Missing or wrong API key.' })
-    return
-  }
   try {
-    res.json({ ok: true, ...(await handle(getFirestore(), req.body)) as object })
+    const db = getFirestore()
+    const caller = await identify(db, req.get('authorization'), apiKey.value())
+    if (!caller) {
+      res.status(401).json({ error: 'Missing, wrong or revoked API key.' })
+      return
+    }
+    res.json({ ok: true, ...(await handle(db, req.body, caller)) as object })
   } catch (e) {
     if (e instanceof ApiError) res.status(e.status).json({ error: e.message })
     else {
