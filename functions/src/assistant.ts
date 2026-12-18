@@ -40,6 +40,20 @@ function collectionPath(path: unknown): string {
 
 const isDay = (v: unknown) => typeof v === 'string' && DAY.test(v)
 
+function validRuns(path: string, runs: unknown) {
+  if (!Array.isArray(runs) || runs.length > 20) bad(`${path}: runs must be a list of at most 20.`)
+  const list = runs as Data[]
+  const ids = new Set<string>()
+  for (const r of list) {
+    if (!isObject(r) || typeof r.id !== 'string' || !r.id || ids.has(r.id)) bad(`${path}: each run needs its own id.`)
+    if (!isDay(r.leave) || !isDay(r.home) || (r.leave as string) > (r.home as string)) bad(`${path}: run ${r.id} needs leave and home as YYYY-MM-DD, leave first.`)
+    if (!Number.isInteger(r.version) || (r.version as number) < 1) bad(`${path}: run ${r.id} needs a whole-number version of 1 or more.`)
+    ids.add(r.id as string)
+  }
+  const sorted = [...list].sort((a, b) => (a.leave as string).localeCompare(b.leave as string))
+  if (sorted.some((r, i) => i > 0 && (r.leave as string) <= (sorted[i - 1]!.home as string))) bad(`${path}: runs can't overlap.`)
+}
+
 /** Refuses documents the app could not open; the rest of each collection's shape is the caller's. */
 export function validate(path: string, data: Data): void {
   const [collection, , sub] = path.split('/')
@@ -52,6 +66,7 @@ export function validate(path: string, data: Data): void {
     if (typeof data.name !== 'string' || !data.name.trim() || data.name.length > 120) bad(`${path}: name is required, up to 120 characters.`)
     if (!isDay(data.start) || !isDay(data.end) || (data.start as string) > (data.end as string)) bad(`${path}: start and end must be YYYY-MM-DD, start first.`)
     if (!Array.isArray(data.days)) bad(`${path}: days must be a list.`)
+    if ('runs' in data) validRuns(path, data.runs)
   }
 }
 

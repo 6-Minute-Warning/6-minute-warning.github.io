@@ -7,6 +7,7 @@ import AnswerCard from '@/components/AnswerCard.vue'
 import DateBlock from '@/components/DateBlock.vue'
 import DateRace from '@/components/DateRace.vue'
 import GigFacts from '@/components/GigFacts.vue'
+import GigTourRun from '@/components/GigTourRun.vue'
 import LineupDial from '@/components/LineupDial.vue'
 import PayoutCard from '@/components/PayoutCard.vue'
 import RehearsalsCard from '@/components/RehearsalsCard.vue'
@@ -224,7 +225,7 @@ const answerLabel = (a: { answer: Answer; until?: string } | undefined) =>
           <h1>{{ gig.name }}</h1>
         </div>
         <GigFacts :gig="gig" :clash-names="clashNames" :me="me" hide-notes />
-        <RouterLink v-if="gig.tour" :to="`/tours/${gig.tour}`" class="back">Part of a tour. The lineup is set there →</RouterLink>
+        <GigTourRun v-if="gig.tour" :tour-id="gig.tour" :date="gig.date" :me="me" :name-of="nameOf" />
       </header>
 
       <section v-if="showShare && gig.call" class="card share">

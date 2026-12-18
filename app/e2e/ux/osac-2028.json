@@ -1,0 +1,215 @@
+[
+ {
+  "leave": "2028-01-14",
+  "home": "2028-01-16",
+  "driveOut": "Edmonton → Biggar · 458 km · 6–6.5 h",
+  "driveHome": "Wynyard → Edmonton · 711 km · 8.5–9 h",
+  "hotels": 2,
+  "pay": 313.73,
+  "note": "Leave Fri morning. Clocks jump 1 h going in.",
+  "shows": [
+   {
+    "date": "2028-01-14",
+    "town": "Biggar",
+    "presenter": "Biggar & District Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": true
+   },
+   {
+    "date": "2028-01-15",
+    "town": "Wynyard",
+    "presenter": "Quill Plains Regional Arts Council",
+    "time": "7:30pm",
+    "status": "pending",
+    "moved": false
+   }
+  ]
+ },
+ {
+  "leave": "2028-02-04",
+  "home": "2028-02-05",
+  "driveOut": "Edmonton → Luseland · 360 km · 4.5–5 h",
+  "driveHome": "Macklin → Edmonton · 310 km · 4–4.5 h",
+  "hotels": 1,
+  "pay": 575.83,
+  "note": "Closest run. Drive home after Saturday’s show.",
+  "shows": [
+   {
+    "date": "2028-02-04",
+    "town": "Luseland",
+    "presenter": "Luseland Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   },
+   {
+    "date": "2028-02-05",
+    "town": "Macklin",
+    "presenter": "Macklin Arts Council",
+    "time": "7:30pm",
+    "status": "pending",
+    "moved": false
+   }
+  ]
+ },
+ {
+  "leave": "2028-02-18",
+  "home": "2028-02-20",
+  "driveOut": "Edmonton → Assiniboia · 854 km · 10.5–11 h",
+  "driveHome": "Watrous → Edmonton · 640 km · 8–8.5 h",
+  "hotels": 2,
+  "pay": 265.64,
+  "note": "Friday is a full travel day. Both shows are 2pm matinees.",
+  "shows": [
+   {
+    "date": "2028-02-19",
+    "town": "Assiniboia",
+    "presenter": "Assiniboia & District Arts Council",
+    "time": "2pm",
+    "status": "confirmed",
+    "moved": false
+   },
+   {
+    "date": "2028-02-20",
+    "town": "Watrous",
+    "presenter": "Watrous and Area Arts Council",
+    "time": "2pm",
+    "status": "confirmed",
+    "moved": false
+   }
+  ]
+ },
+ {
+  "leave": "2028-03-02",
+  "home": "2028-03-05",
+  "driveOut": "Edmonton → Estevan · 987 km · 12–12.5 h",
+  "driveHome": "Weyburn → Edmonton · 896 km · 11–11.5 h",
+  "hotels": 3,
+  "pay": 106.5,
+  "note": "Arrive Thursday. Skip is asking presenters to cover hotels.",
+  "shows": [
+   {
+    "date": "2028-03-03",
+    "town": "Estevan",
+    "presenter": "Estevan Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   },
+   {
+    "date": "2028-03-04",
+    "town": "Weyburn",
+    "presenter": "Weyburn Concert Series",
+    "time": "7:30pm",
+    "status": "pending",
+    "moved": false
+   }
+  ]
+ },
+ {
+  "leave": "2028-03-23",
+  "home": "2028-03-26",
+  "driveOut": "Edmonton → Melfort · 660 km · 8–8.5 h",
+  "driveHome": "Nipawin → Edmonton · 704 km · 8.5–9 h",
+  "hotels": 3,
+  "pay": 546.47,
+  "note": "Leave 7:30–8am Thursday for the Melfort show.",
+  "shows": [
+   {
+    "date": "2028-03-23",
+    "town": "Melfort",
+    "presenter": "Melfort Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": true
+   },
+   {
+    "date": "2028-03-24",
+    "town": "La Ronge",
+    "presenter": "La Ronge Arts Council",
+    "time": "7:30pm",
+    "status": "pending",
+    "moved": false
+   },
+   {
+    "date": "2028-03-25",
+    "town": "Nipawin",
+    "presenter": "Nipawin Performing Arts Group",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   }
+  ]
+ },
+ {
+  "leave": "2028-04-06",
+  "home": "2028-04-09",
+  "driveOut": "Edmonton → Canora · 834 km · 10.5–11 h",
+  "driveHome": "Moosomin → Edmonton · 1,003 km · 12–12.5 h",
+  "hotels": 3,
+  "pay": 498.51,
+  "note": "Saturday off. Long drive home Sunday after the matinee.",
+  "shows": [
+   {
+    "date": "2028-04-06",
+    "town": "Canora",
+    "presenter": "Canora Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   },
+   {
+    "date": "2028-04-07",
+    "town": "Preeceville",
+    "presenter": "Whitehawk Arts Council Inc.",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   },
+   {
+    "date": "2028-04-09",
+    "town": "Moosomin",
+    "presenter": "Moosomin & District Arts Council",
+    "time": "2pm",
+    "status": "january",
+    "moved": false
+   }
+  ]
+ },
+ {
+  "leave": "2028-05-04",
+  "home": "2028-05-07",
+  "driveOut": "Edmonton → Kindersley · 436 km · 5.5–6 h",
+  "driveHome": "Swift Current → Edmonton · 659 km · 8–8.5 h",
+  "hotels": 3,
+  "pay": 647.51,
+  "note": "Leave by noon Thursday.",
+  "shows": [
+   {
+    "date": "2028-05-04",
+    "town": "Kindersley",
+    "presenter": "Kindersley & District Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   },
+   {
+    "date": "2028-05-05",
+    "town": "Leader",
+    "presenter": "Leader & District Arts Council",
+    "time": "7:30pm",
+    "status": "pending",
+    "moved": false
+   },
+   {
+    "date": "2028-05-06",
+    "town": "Swift Current",
+    "presenter": "Swift Current Arts Council",
+    "time": "7:30pm",
+    "status": "confirmed",
+    "moved": false
+   }
+  ]
+ }
+]
