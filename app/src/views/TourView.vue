@@ -28,13 +28,16 @@ import {
   dayKindLabels,
   daysFor,
   fromDraft,
+  dayAnswer,
   gaps,
   hasRuns,
   isCurrent,
+  needsAnswer,
   openTourCall,
   pickLineup,
   planDays,
   runDays,
+  runAnswerToast,
   runNumber,
   runOf,
   runShows,
@@ -106,8 +109,8 @@ const minDial = computed(() => (shows.value.length ? Math.min(...shows.value.map
 const waitingText = computed(() => {
   const t = tour.value
   if (!t?.call) return ''
-  const open = t.call.asked.filter((pid) => !isCurrent(answers.value[pid], t) || answers.value[pid]?.answer === 'later')
-  const later = open.filter((pid) => isCurrent(answers.value[pid], t) && answers.value[pid]?.answer === 'later')
+  const open = t.call.asked.filter((pid) => needsAnswer(answers.value[pid], t))
+  const later = open.filter((pid) => !hasRuns(t) && isCurrent(answers.value[pid], t) && answers.value[pid]?.answer === 'later')
   const silent = open.filter((pid) => !later.includes(pid))
   return [
     silent.length ? `waiting on ${silent.map(inline).join(', ')}` : '',
@@ -128,7 +131,8 @@ function subsFor(out: string, dates: string[]) {
   if (!t) return []
   return rankSubs(people.value, out, (p) => {
     const can = daysFor(answers.value[p.id], t)
-    return p.status === 'sub' && !(isCurrent(answers.value[p.id], t) && answers.value[p.id]?.answer === 'no') && !dates.every((d) => can?.includes(d))
+    const saidNo = hasRuns(t) ? dates.some((d) => dayAnswer(answers.value[p.id], t, d) === false) : isCurrent(answers.value[p.id], t) && answers.value[p.id]?.answer === 'no'
+    return p.status === 'sub' && !saidNo && !dates.every((d) => can?.includes(d))
   })
 }
 
@@ -156,7 +160,7 @@ function answer(personId: string, value: TourAnswerValue | null, extra: AnswerEx
 
 function answerRun(personId: string, run: TourRun, value: 'in' | 'no' | null) {
   const n = tour.value ? runNumber(tour.value, run) : 0
-  const done = personId !== me.value ? `${firstName(personId)}'s answer is saved.` : value === 'in' ? `You're in for run ${n}.` : value === 'no' ? 'Got it. The band will look for a sub.' : 'Saved.'
+  const done = personId !== me.value ? `${firstName(personId)}'s answer is saved.` : runAnswerToast(n, value)
   return act(done, () => saveRunAnswer(personId, run, value))
 }
 
@@ -208,17 +212,19 @@ function commitRun(run: TourRun) {
   const picked = Object.fromEntries(Object.entries(lineup.value).filter(([date]) => dates.has(date)))
   const n = runNumber(t, run)
   return act(`The lineup for run ${n} is set.`, async () => {
-    const runs = (t.runs ?? []).map((r) => (r.id === run.id ? { ...r, committed: true } : r))
-    await writeLineup({ runs, lineup: { ...(t.lineup ?? {}), ...picked } }, picked, (d) => dates.has(d))
+    const patch = (cur: Tour) => ({ runs: (cur.runs ?? []).map((r) => (r.id === run.id ? { ...r, committed: true } : r)), lineup: { ...cur.lineup, ...picked } })
+    await writeLineup(patch, picked, (d) => dates.has(d))
     await logTourEvent(id, 'call', `set the lineup for run ${n}`, auth.email)
   })
 }
 
-async function writeLineup(patch: Record<string, unknown>, picked: Record<string, string[]>, only: (date: string) => boolean = () => true) {
+async function writeLineup(patch: Record<string, unknown> | ((cur: Tour) => Record<string, unknown>), picked: Record<string, string[]>, only: (date: string) => boolean = () => true) {
   const linked = (tour.value?.days ?? []).filter((d) => d.gig && only(d.date))
   await runTransaction(db, async (tx) => {
+    const cur = typeof patch === 'function' ? ((await tx.get(tourRef())).data() as Tour | undefined) : undefined
     const found = await Promise.all(linked.map((d) => tx.get(doc(db, 'gigs', d.gig!))))
-    tx.update(tourRef(), patch)
+    if (typeof patch === 'function' && !cur) throw new Error('This tour no longer exists.')
+    tx.update(tourRef(), typeof patch === 'function' ? patch(cur!) : patch)
     linked.forEach((d, i) => {
       if (found[i]?.exists()) tx.update(doc(db, 'gigs', d.gig!), { performers: picked[d.date] ?? [] })
     })
@@ -229,7 +235,7 @@ function setStage(stage: Tour['stage'], done: string, what: string) {
   confirmOff.value = false
   const leaving = tour.value?.stage === 'committed'
   return act(done, async () => {
-    const patch = stage === 'planning' ? { stage, lineup: deleteField() } : { stage }
+    const patch = stage === 'planning' && !runTour.value ? { stage, lineup: deleteField() } : { stage }
     if (leaving) await writeLineup(patch, {})
     else await updateDoc(tourRef(), patch)
     await logTourEvent(id, 'call', what, auth.email)
@@ -266,7 +272,15 @@ function makeGig(date: string) {
 function saveEdit() {
   const t = tour.value
   if (!t) return
-  const fields = hasRuns(t) ? { ...fromDraft(draft.value), start: t.start, end: t.end } : fromDraft(draft.value)
+  if (hasRuns(t)) {
+    const fields = { ...fromDraft(draft.value), start: t.start, end: t.end }
+    return act('Saved.', async () => {
+      await updateDoc(tourRef(), fields)
+      await logTourEvent(id, 'edit', 'edited the tour', auth.email)
+      editing.value = false
+    })
+  }
+  const fields = fromDraft(draft.value)
   const moved = datesChanged(t, fields)
   const kept = new Set(planDays(fields.start, fields.end).map((d) => d.date))
   const stranded = t.days.filter((d) => d.gig && !kept.has(d.date))
@@ -292,7 +306,7 @@ function downloadCsv() {
   const url = URL.createObjectURL(new Blob([toCsv(grant.value)], { type: 'text/csv' }))
   const a = Object.assign(document.createElement('a'), { href: url, download: `${gigId(t.name, t.start)}-shows.csv` })
   a.click()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
 async function copyTable() {
@@ -456,7 +470,7 @@ async function copyLink() {
 
         <div class="card">
           <h3>For grants and reports</h3>
-          <p class="muted small">Every show with its date, community, presenter, venue, time{{ runTour ? ', run' : '' }}, fee and status. {{ grant.length - 1 }} {{ grant.length === 2 ? 'show' : 'shows' }}.</p>
+          <p class="muted small">Every show with its date, community, presenter, venue, show time{{ runTour ? ', run' : '' }}, fee and status. {{ grant.length - 1 }} {{ grant.length === 2 ? 'show' : 'shows' }}.</p>
           <div class="row">
             <button type="button" class="btn btn--ghost" :disabled="grant.length < 2" @click="downloadCsv">Download spreadsheet</button>
             <button type="button" class="btn btn--ghost" :disabled="grant.length < 2" @click="copyTable">Copy table</button>
@@ -482,7 +496,7 @@ async function copyLink() {
 
         <div class="card">
           <h3>The tour</h3>
-          <button v-if="!editing" type="button" class="btn btn--ghost" @click="(draft = toDraft(tour)), (editing = true)">Edit dates, money and notes</button>
+          <button v-if="!editing" type="button" class="btn btn--ghost" @click="(draft = toDraft(tour)), (editing = true)">{{ runTour ? 'Edit tour details' : 'Edit dates, money and notes' }}</button>
           <form v-else class="edit" @submit.prevent="saveEdit">
             <TourForm v-model="draft" :runs="runTour" />
             <p v-if="!runTour" class="muted small">Moving the dates asks everyone to check their answer again{{ tour.stage === 'committed' ? ' and reopens the lineup' : '' }}.</p>
@@ -693,7 +707,7 @@ async function copyLink() {
 
 .plan-days li {
   display: grid;
-  grid-template-columns: 52px 84px minmax(0, 1fr) auto;
+  grid-template-columns: 56px 84px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }

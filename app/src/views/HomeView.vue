@@ -103,7 +103,7 @@ function ago(g: { call?: { openedAt: number } }) {
       <template v-else>
         <InquiryCard v-for="i in owedReplies" :id="i.id" :key="i.id" :inquiry="i" />
         <template v-for="t in tourNeedsMe" :key="t.id">
-          <TourRunsCard v-if="hasRuns(t)" :tour="t" :mine="myTours[t.id] ?? undefined" :asked-by="askedBy(t)" :ago="ago(t)" />
+          <TourRunsCard v-if="hasRuns(t)" :tour="t" :mine="myTours[t.id] ?? undefined" :me="me" :asked-by="askedBy(t)" :ago="ago(t)" />
           <TourPollCard v-else :tour="t" :me="me" :name-of="nameOf" :asked-by="askedBy(t)" :ago="ago(t)" />
         </template>
         <PollCard v-for="g in needsMe" :key="g.id" :gig="g" :all-gigs="gigs" :me="me" :name-of="nameOf" :seat="seat" :asked-by="askedBy(g)" :ago="ago(g)" />

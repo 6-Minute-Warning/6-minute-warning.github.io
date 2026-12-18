@@ -21,12 +21,12 @@ const towns = (r: TourRun) => runShows(props.tour, r).map((d) => d.place).filter
 const tourRef = () => doc(db, 'tours', props.tourId)
 
 function problem(next: TourRun[]) {
-  if (runsOverlap(next)) return 'Runs must not overlap, and each must end on or after it starts.'
+  if (runsOverlap(next)) return "Runs can't overlap. Each run must end on or after its start date."
   const plan = planRuns(next, props.tour.days)
   if (plan.days.length > MAX_TOUR_DAYS) return `A tour can have at most ${MAX_TOUR_DAYS} days away.`
   const kept = new Set(plan.days.map((d) => d.date))
   const stranded = props.tour.days.filter((d) => d.gig && !kept.has(d.date))
-  if (stranded.length) return `${datesText(stranded.map((d) => d.date))} has a gig. Move or delete that gig first.`
+  if (stranded.length) return `Gigs on ${datesText(stranded.map((d) => d.date))}. Move or delete them first.`
   return ''
 }
 
@@ -34,13 +34,14 @@ function save(next: TourRun[], done: string, what: string) {
   const bad = problem(next)
   if (bad) {
     toast.show(bad, 'error')
-    return
+    return false
   }
   emit('act', done, async () => {
     await updateDoc(tourRef(), { ...planRuns(next, props.tour.days) })
     await logTourEvent(props.tourId, 'edit', what, auth.email)
     editing.value = ''
   })
+  return true
 }
 
 function edit(r: TourRun) {
@@ -70,16 +71,15 @@ function saveRun() {
   }
   save(
     runs.value.map((r) => (r.id === d.id ? clean : r)),
-    moved ? 'Saved. The dates moved, so everyone is asked about this run again.' : 'Saved.',
-    moved ? `moved run ${shortDate(was.leave)} to ${shortDate(d.leave)}` : 'edited a run',
+    moved ? 'Saved. Everyone is asked about this run again.' : 'Saved.',
+    moved ? `moved run ${shortDate(was.leave)}–${shortDate(was.home)} to ${shortDate(d.leave)}–${shortDate(d.home)}` : 'edited a run',
   )
 }
 
 function addRun() {
   const { leave, home } = adding.value
   const base = hasRuns(props.tour) ? runs.value : [{ ...blankRun('r1', props.tour.start, props.tour.end), pay: props.tour.perSinger }]
-  save([...base, blankRun(nextRunId(base), leave, home || leave)], 'Run added.', `added a run on ${shortDate(leave)}`)
-  adding.value = { leave: '', home: '' }
+  if (save([...base, blankRun(nextRunId(base), leave, home || leave)], 'Run added.', `added a run on ${shortDate(leave)}`)) adding.value = { leave: '', home: '' }
 }
 
 function removeRun(r: TourRun) {
@@ -87,7 +87,7 @@ function removeRun(r: TourRun) {
     toast.show('This run has gigs. Move or delete them first.', 'error')
     return
   }
-  if (!window.confirm(`Remove the run on ${shortDate(r.leave)}? Answers for it are dropped.`)) return
+  if (!window.confirm(`Remove the run on ${shortDate(r.leave)}? Its days leave the tour and nobody's answer for it counts any more.`)) return
   save(
     runs.value.filter((x) => x.id !== r.id),
     'Run removed.',
@@ -116,7 +116,7 @@ function reopen(r: TourRun) {
   <div class="card editor">
     <h3>Runs</h3>
     <p class="muted small">
-      {{ hasRuns(tour) ? 'Each run is one trip. Singers answer for a whole run. Moving a run asks everyone about that run again.' : 'Going out more than once? Add a run, and singers answer again trip by trip.' }}
+      {{ hasRuns(tour) ? 'Each run is one trip. Singers answer for a whole run. Moving a run asks everyone about that run again.' : tour.stage === 'planning' ? 'Going out more than once? Add a run, and singers answer again run by run.' : 'Reopen the tour before splitting it into runs.' }}
     </p>
 
     <ul v-if="hasRuns(tour)" class="runs">
@@ -124,7 +124,7 @@ function reopen(r: TourRun) {
         <div v-if="editing !== r.id" class="row">
           <span class="what">
             <strong>Run {{ i + 1 }} · {{ shortDate(r.leave) }} – {{ shortDate(r.home) }}</strong>
-            <span class="muted small">{{ towns(r) || 'No places yet' }}{{ r.committed ? ' · lineup set' : '' }}</span>
+            <span class="muted small">{{ towns(r) || 'No towns yet' }}{{ r.committed ? ' · lineup set' : '' }}</span>
           </span>
           <button type="button" class="link" :disabled="busy" @click="edit(r)">Edit</button>
           <button v-if="r.committed" type="button" class="link" :disabled="busy" @click="reopen(r)">Reopen lineup</button>
@@ -150,9 +150,9 @@ function reopen(r: TourRun) {
       </li>
     </ul>
 
-    <form class="add" @submit.prevent="addRun">
+    <form v-if="hasRuns(tour) || tour.stage === 'planning'" class="add" @submit.prevent="addRun">
       <div class="pair">
-        <label>{{ hasRuns(tour) ? 'New run leaves' : 'Second trip leaves' }}<input v-model="adding.leave" type="date" required @click="picker" /></label>
+        <label>{{ hasRuns(tour) ? 'New run leaves' : 'Second run leaves' }}<input v-model="adding.leave" type="date" required @click="picker" /></label>
         <label>Back home<input v-model="adding.home" type="date" :min="adding.leave || undefined" @click="picker" /></label>
       </div>
       <button type="submit" class="btn btn--ghost" :disabled="busy || !adding.leave">Add a run</button>

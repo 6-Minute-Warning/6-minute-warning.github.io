@@ -33,10 +33,9 @@ export function answerWrite(value: TourAnswerValue, by: string, version: number,
   }
 }
 
-export function runAnswerWrite(run: TourRun, value: 'in' | 'no' | null, by: string, version: number, prev: TourAnswer | undefined) {
-  const entry = value ? { in: value === 'in', v: run.version } : null
-  if (prev?.answer !== 'runs') return { merge: false, data: { answer: 'runs', runs: entry ? { [run.id]: entry } : {}, by, version } }
-  return { merge: true, data: { answer: 'runs', runs: { [run.id]: entry ?? deleteField() }, by, version } }
+export function runAnswerWrite(run: TourRun, value: 'in' | 'no' | null, by: string, version: number) {
+  const entry = value ? { in: value === 'in', v: run.version } : deleteField()
+  return { answer: 'runs', runs: { [run.id]: entry }, by, version, days: deleteField(), until: deleteField() }
 }
 
 export function useTourAnswers(tourId: string, tour: Readonly<Ref<Tour | null>>, by: () => string, nameOf: (id: string) => string) {
@@ -56,8 +55,7 @@ export function useTourAnswers(tourId: string, tour: Readonly<Ref<Tour | null>>,
   async function answerRun(personId: string, run: TourRun, value: 'in' | 'no' | null) {
     const t = tour.value
     if (!t) return
-    const { merge, data } = runAnswerWrite(run, value, by(), t.version, answers.value[personId])
-    await setDoc(doc(db, 'tours', tourId, 'answers', personId), { ...data, at: serverTimestamp() }, { merge })
+    await setDoc(doc(db, 'tours', tourId, 'answers', personId), { ...runAnswerWrite(run, value, by(), t.version), at: serverTimestamp() }, { merge: true })
     const said = value === 'in' ? 'in' : value === 'no' ? "can't" : 'cleared'
     await logTourEvent(tourId, 'answer', `${nameOf(personId)}: run ${runNumber(t, run)} ${said}`, by())
   }

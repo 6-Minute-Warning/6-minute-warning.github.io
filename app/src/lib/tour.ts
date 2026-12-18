@@ -192,7 +192,7 @@ type Answerable = Pick<Tour, 'version' | 'days' | 'runs'>
 export const hasRuns = (tour: Pick<Tour, 'runs'>): tour is { runs: TourRun[] } => !!tour.runs?.length
 
 export function sortedRuns(tour: Pick<Tour, 'runs'>): TourRun[] {
-  return [...(tour.runs ?? [])].sort((a, b) => a.leave.localeCompare(b.leave))
+  return (tour.runs ?? []).filter((r) => typeof r?.leave === 'string' && typeof r.home === 'string').sort((a, b) => a.leave.localeCompare(b.leave))
 }
 
 export function runOf(tour: Pick<Tour, 'runs'>, date: string): TourRun | undefined {
@@ -237,9 +237,11 @@ export function runsOverlap(runs: Pick<TourRun, 'leave' | 'home'>[]) {
   return sorted.some((r, i) => r.home < r.leave || (i > 0 && r.leave <= sorted[i - 1]!.home))
 }
 
-export function nextRunId(runs: Pick<TourRun, 'id'>[]) {
-  const n = runs.reduce((m, r) => Math.max(m, Number(r.id.replace(/\D/g, '')) || 0), 0)
-  return `r${n + 1}`
+export function nextRunId(runs: Pick<TourRun, 'id'>[], now = Date.now()) {
+  const taken = new Set(runs.map((r) => r.id))
+  let id = `r${now.toString(36)}`
+  while (taken.has(id)) id = `r${(++now).toString(36)}`
+  return id
 }
 
 export function blankRun(id: string, leave: string, home: string): TourRun {
@@ -249,7 +251,7 @@ export function blankRun(id: string, leave: string, home: string): TourRun {
 export function myRunPay(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>) {
   const runs = sortedRuns(tour)
   const sum = (rs: TourRun[]) => rs.reduce((t, r) => t + (r.pay || 0), 0)
-  return { now: sum(runs.filter((r) => runAnswer(answer, r) === 'in')), open: sum(runs.filter((r) => runAnswer(answer, r) === null)) }
+  return { now: sum(runs.filter((r) => runAnswer(answer, r) === 'in')), open: sum(openRuns(answer, tour)) }
 }
 
 export function runTowns(tour: Pick<Tour, 'days'>, run: TourRun) {
@@ -261,7 +263,7 @@ export function runList(ns: number[]) {
 }
 
 export function runNumbers(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>, want: 'in' | 'no' | null) {
-  return sortedRuns(tour).flatMap((r, i) => (runAnswer(answer, r) === want ? [i + 1] : []))
+  return sortedRuns(tour).flatMap((r, i) => (runAnswer(answer, r) === want && !(want === null && r.committed) ? [i + 1] : []))
 }
 
 export function runPayText(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>) {
@@ -269,7 +271,17 @@ export function runPayText(answer: TourAnswer | undefined, tour: Pick<Tour, 'run
   const cad = (n: number) => Math.round(n).toLocaleString('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 })
   if (!now && !open) return ''
   if (!open) return `Your pay for the tour: ${cad(now)}.`
+  if (!now) return `Your pay for the tour: ${cad(open)} if you do ${runList(runNumbers(answer, tour, null))}.`
   return `Your pay for the tour: ${cad(now)} for the runs you're in now, or ${cad(now + open)} if you also do ${runList(runNumbers(answer, tour, null))}.`
+}
+
+export function onRunLineup(tour: Pick<Tour, 'days' | 'lineup'>, run: TourRun, me: string) {
+  const shows = runShows(tour, run)
+  return shows.length > 0 && shows.every((d) => tour.lineup?.[d.date]?.includes(me))
+}
+
+export function runAnswerToast(n: number, value: 'in' | 'no' | null) {
+  return value === 'in' ? `You're in for run ${n}.` : value === 'no' ? `Got it. The band will look for a sub for run ${n}.` : 'Saved.'
 }
 
 export function dayAnswer(answer: TourAnswer | undefined, tour: Answerable, date: string): boolean | null {
@@ -375,7 +387,7 @@ export function runsText(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'
   const [yes, no, open] = [runNumbers(answer, tour, 'in'), runNumbers(answer, tour, 'no'), runNumbers(answer, tour, null)]
   const list = runList
   if (!yes.length && !no.length) return 'Waiting'
-  return [yes.length ? `In for ${list(yes)}` : '', no.length ? `can't do ${list(no)}` : '', open.length ? `${list(open)} to answer` : '']
+  return [yes.length ? `In for ${list(yes)}` : '', no.length ? `can't do ${list(no)}` : '', open.length ? `${list(open)} not answered` : '']
     .filter(Boolean)
     .join(' · ')
     .replace(/^./, (c) => c.toUpperCase())

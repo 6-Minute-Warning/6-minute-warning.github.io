@@ -4,17 +4,19 @@ import { runOf, runNumber, type Tour } from './tour'
 
 export type Cell = string | number
 
+const inert = (c: Cell) => (typeof c === 'string' && /^[=+\-@\t\r]/.test(c) ? `'${c}` : c)
+
 const quote = (c: Cell) => {
-  const s = String(c)
+  const s = String(inert(c))
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export function toCsv(rows: Cell[][]) {
-  return rows.map((r) => r.map(quote).join(',')).join('\r\n')
+  return '\uFEFF' + rows.map((r) => r.map(quote).join(',')).join('\r\n')
 }
 
 export function toTsv(rows: Cell[][]) {
-  return rows.map((r) => r.map((c) => String(c).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')
+  return rows.map((r) => r.map((c) => String(inert(c)).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')
 }
 
 export function grantRows(tour: Pick<Tour, 'days' | 'runs'>, gigs: Map<string, Pick<Gig, 'time' | 'venue' | 'contact' | 'money' | 'stage'>>): Cell[][] {

@@ -6,7 +6,7 @@ import RunAnswer from '@/components/RunAnswer.vue'
 import { LINEUP_SIZE } from '@/lib/call'
 import { money } from '@/lib/db'
 import type { GigRow } from '@/lib/gigs'
-import { coverage, dayText, openRuns, runAnswer, runDays, runList, runNumbers, runPayText, runShows, runTowns, shortDate, sortedRuns, type Tour, type TourAnswer, type TourRun } from '@/lib/tour'
+import { coverage, dayText, onRunLineup, openRuns, runAnswer, runDays, runList, runNumbers, runPayText, runShows, runTowns, shortDate, sortedRuns, type Tour, type TourAnswer, type TourRun } from '@/lib/tour'
 
 const props = defineProps<{
   tour: Tour
@@ -24,10 +24,10 @@ const route = useRoute()
 const runs = computed(() => sortedRuns(props.tour))
 const mine = computed(() => props.answers[props.me])
 const open = computed(() => openRuns(mine.value, props.tour))
-const answered = computed(() => runs.value.length - runs.value.filter((r) => runAnswer(mine.value, r) === null).length)
+const answered = computed(() => runs.value.length - open.value.length)
 const n = computed(() => {
   const asked = Number(route.query.run)
-  if (asked >= 1 && asked <= runs.value.length) return asked
+  if (Number.isInteger(asked) && asked >= 1 && asked <= runs.value.length) return asked
   const first = open.value[0]
   return first ? runs.value.indexOf(first) + 1 : 1
 })
@@ -41,7 +41,7 @@ const toRun = () => nextTick(() => card.value?.scrollIntoView({ block: 'start' }
 onMounted(() => route.query.run && toRun())
 watch(() => route.query.run, (v) => v && toRun())
 
-const towns = (r: TourRun) => runTowns(props.tour, r) || 'Places not set'
+const towns = (r: TourRun) => runTowns(props.tour, r) || 'No towns yet'
 const nights = (k: number) => `${k} hotel ${k === 1 ? 'night' : 'nights'}`
 const word = (r: TourRun) => {
   const a = runAnswer(mine.value, r)
@@ -82,7 +82,7 @@ function gigOf(date: string) {
         <span class="muted small">
           Away {{ dayText(run.leave) }} – {{ dayText(run.home) }} · {{ runDays(tour, run).length }} days<template v-if="run.hotels"> · {{ nights(run.hotels) }}</template><template v-if="run.pay"> · you earn {{ money(Math.round(run.pay)) }}</template>
         </span>
-        <span v-if="run.driveOut" class="muted small">↗ {{ run.driveOut }}</span>
+        <span v-if="run.driveOut" class="muted small">Drive out: {{ run.driveOut }}</span>
       </header>
 
       <ul class="shows">
@@ -101,9 +101,9 @@ function gigOf(date: string) {
         <li v-if="!shows.length" class="muted small">No show days marked on this run yet.</li>
       </ul>
 
-      <RunAnswer v-if="canAnswer" :run="run" :n="n" :shows="shows.length" :mine="mine" :busy="busy" @answer="(v) => emit('answer', me, run, v)" />
+      <RunAnswer v-if="canAnswer" :run="run" :n="n" :shows="shows.length" :mine="mine" :busy="busy" :on-lineup="onRunLineup(tour, run, me)" @answer="(v) => emit('answer', me, run, v)" />
 
-      <p v-if="run.driveHome" class="muted small">↘ {{ run.driveHome }}</p>
+      <p v-if="run.driveHome" class="muted small">Drive home: {{ run.driveHome }}</p>
       <p v-if="run.note" class="note">{{ run.note }}</p>
     </article>
 
@@ -131,7 +131,7 @@ function gigOf(date: string) {
       </ul>
       <div v-if="!run.committed" class="commit">
         <button type="button" class="btn" :disabled="busy || !full" @click="emit('commit', run)">Set the lineup for run {{ n }}</button>
-        <span v-if="!full" class="muted small">Every show on the run needs {{ LINEUP_SIZE }} first.</span>
+        <span v-if="!full" class="muted small">Each show needs {{ LINEUP_SIZE }} singers in before you can set the lineup.</span>
       </div>
     </details>
   </section>

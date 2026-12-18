@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { runAnswer, runShows, runTowns, shortDate, sortedRuns, type Tour, type TourAnswer, type TourRun } from '@/lib/tour'
+import { onRunLineup, runAnswer, runShows, runTowns, shortDate, sortedRuns, type Tour, type TourAnswer, type TourRun } from '@/lib/tour'
 
-const props = defineProps<{ tour: Tour & { id: string }; mine?: TourAnswer | null; asked: boolean }>()
+const props = defineProps<{ tour: Tour & { id: string }; mine?: TourAnswer | null; asked: boolean; me: string }>()
 
 function when(r: TourRun) {
   const shows = runShows(props.tour, r)
@@ -12,9 +12,9 @@ function when(r: TourRun) {
 
 function chip(r: TourRun) {
   const a = runAnswer(props.mine ?? undefined, r)
-  if (r.committed) return a === 'in' ? { text: "You're on it", cls: 'chip--ok' } : { text: 'Lineup set', cls: '' }
+  if (r.committed) return onRunLineup(props.tour, r, props.me) ? { text: "You're on it", cls: 'chip--ok' } : { text: "You're not on it", cls: '' }
   if (!props.asked) return null
-  return a === 'in' ? { text: "You're in", cls: 'chip--ok' } : a === 'no' ? { text: "You can't", cls: 'chip--bad' } : { text: 'To answer', cls: 'chip--warn' }
+  return a === 'in' ? { text: "You're in", cls: 'chip--ok' } : a === 'no' ? { text: "You can't", cls: 'chip--bad' } : { text: 'Not answered', cls: 'chip--warn' }
 }
 </script>
 

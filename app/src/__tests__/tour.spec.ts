@@ -6,6 +6,8 @@ import {
   daysFor,
   myRunPay,
   needsAnswer,
+  nextRunId,
+  runPayText,
   openRuns,
   planRuns,
   runsOverlap,
@@ -156,7 +158,7 @@ describe('tour runs', () => {
     expect(openRuns(mine, moved).map((r) => r.id)).toEqual(['r2'])
     expect(needsAnswer(mine, moved)).toBe(true)
     expect(needsAnswer(said({ r1: [true, 1], r2: [false, 2] }), moved)).toBe(false)
-    expect(answerText(mine, moved)).toBe('In for run 1 · run 2 to answer')
+    expect(answerText(mine, moved)).toBe('In for run 1 · run 2 not answered')
   })
 
   it('stops asking about a committed run', () => {
@@ -174,8 +176,20 @@ describe('tour runs', () => {
     expect(runsOverlap([{ ...r1, home: '2028-01-13' }])).toBe(true)
   })
 
-  it('merges one run into an existing run answer, and replaces any other kind', () => {
-    expect(runAnswerWrite(r1, 'in', 'me', 1, undefined)).toEqual({ merge: false, data: { answer: 'runs', runs: { r1: { in: true, v: 1 } }, by: 'me', version: 1 } })
-    expect(runAnswerWrite(r2, 'no', 'me', 1, said({ r1: [true, 1] }))).toMatchObject({ merge: true, data: { runs: { r2: { in: false, v: 1 } } } })
+  it('writes one run as a merge that clears any older kind of answer', () => {
+    const w = runAnswerWrite(r1, 'in', 'me', 1)
+    expect(w).toMatchObject({ answer: 'runs', runs: { r1: { in: true, v: 1 } }, by: 'me', version: 1 })
+    expect(Object.keys(w).sort()).toEqual(['answer', 'by', 'days', 'runs', 'until', 'version'])
+  })
+
+  it('never hands out the id of a run that existed before', () => {
+    expect(nextRunId([{ id: 'r1' }, { id: 'r2' }], 100)).toBe('r2s')
+    expect(nextRunId([{ id: 'r2s' }], 100)).toBe('r2t')
+  })
+
+  it('leaves runs whose lineup is set out of what is still open', () => {
+    const t = runTour([r1, { ...r2, committed: true }])
+    expect(runPayText(said({}), t)).toBe('Your pay for the tour: $300 if you do run 1.')
+    expect(runPayText(said({ r1: [true, 1] }), t)).toBe('Your pay for the tour: $300.')
   })
 })

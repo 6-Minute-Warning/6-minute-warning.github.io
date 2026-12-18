@@ -7,7 +7,7 @@ import { today, useCollection, usePeople } from '@/lib/db'
 import { myPersonId } from '@/lib/poll'
 import { useMyTourAnswers } from '@/lib/tourPoll'
 import { useAuth } from '@/stores/auth'
-import { hasRuns, spanText, type Tour } from '@/lib/tour'
+import { hasRuns, sortedRuns, spanText, type Tour } from '@/lib/tour'
 
 const { rows, error } = useCollection<Tour>('tours', where('end', '>=', today()), orderBy('end'))
 const tours = computed(() => [...rows.value].sort((a, b) => a.start.localeCompare(b.start)))
@@ -16,6 +16,7 @@ const { people } = usePeople()
 const me = computed(() => myPersonId(auth.access?.person, auth.email, people.value))
 const mine = useMyTourAnswers(() => tours.value.filter(hasRuns).map((t) => t.id), () => me.value)
 const stageText = { planning: 'Planning', committed: 'Committed', cancelled: 'Called off' } as const
+const stageOf = (t: Tour) => (t.stage === 'planning' && hasRuns(t) && sortedRuns(t).every((r) => r.committed) ? 'committed' : t.stage)
 </script>
 
 <template>
@@ -30,9 +31,9 @@ const stageText = { planning: 'Planning', committed: 'Committed', cancelled: 'Ca
             <strong>{{ t.name }}</strong>
             <span class="muted">{{ [spanText(t.start, t.end) + (t.rough ? ' (rough dates)' : ''), t.places].filter(Boolean).join(' · ') }}</span>
           </span>
-          <span class="chip" :class="t.stage === 'committed' ? 'chip--ok' : t.stage === 'cancelled' ? 'chip--bad' : 'chip--warn'">{{ stageText[t.stage] }}</span>
+          <span class="chip" :class="stageOf(t) === 'committed' ? 'chip--ok' : stageOf(t) === 'cancelled' ? 'chip--bad' : 'chip--warn'">{{ stageText[stageOf(t)] }}</span>
         </RouterLink>
-        <TourRunRows v-if="hasRuns(t)" class="runrows" :tour="t" :mine="mine[t.id]" :asked="!!t.call?.asked.includes(me) && t.stage === 'planning'" />
+        <TourRunRows v-if="hasRuns(t)" class="runrows" :tour="t" :mine="mine[t.id]" :me="me" :asked="!!t.call?.asked.includes(me) && t.stage === 'planning'" />
       </li>
     </ul>
   </section>

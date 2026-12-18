@@ -18,7 +18,8 @@ describe('grant export', () => {
   })
 
   it('quotes commas and quotes for spreadsheets', () => {
-    expect(toCsv([['a,b', 'say "hi"', 3]])).toBe('"a,b","say ""hi""",3')
+    expect(toCsv([['a,b', 'say "hi"', 3]])).toBe('﻿"a,b","say ""hi""",3')
+    expect(toCsv([['=HYPERLINK(1)', -5]])).toBe("﻿'=HYPERLINK(1),-5")
     expect(toTsv([['a\tb', 'c\nd']])).toBe('a b\tc d')
   })
 })
