@@ -16,6 +16,7 @@ import RehearsalTodoRow from '@/components/RehearsalTodoRow.vue'
 import RequestCard from '@/components/RequestCard.vue'
 import TaskRow from '@/components/TaskRow.vue'
 import TourPollCard from '@/components/TourPollCard.vue'
+import TourRunsCard from '@/components/TourRunsCard.vue'
 import type { Task } from '@/lib/directory'
 import { day, today, useCollection, usePeople } from '@/lib/db'
 import { outfitLabel, type Gig, type GigRow } from '@/lib/gigs'
@@ -24,7 +25,7 @@ import { needsAnswer } from '@/lib/options'
 import { myPersonId, useMyAnswers } from '@/lib/poll'
 import { needsRehearsalAnswer } from '@/lib/rehearsals'
 import { expectedAt, schedulerTodos, upcomingRehearsals, type Rehearsal } from '@/lib/schedule'
-import { isCurrent, type Tour } from '@/lib/tour'
+import { hasRuns, needsAnswer as tourNeedsAnswer, type Tour } from '@/lib/tour'
 import { useMyTourAnswers } from '@/lib/tourPoll'
 import { useAuth } from '@/stores/auth'
 
@@ -40,7 +41,7 @@ const mine = useMyAnswers(() => polls.value.map((g) => g.id), () => me.value)
 const { rows: tours } = useCollection<Tour>('tours', where('end', '>=', now))
 const tourPolls = computed(() => tours.value.filter((t) => t.stage === 'planning' && t.call?.asked.includes(me.value)))
 const myTours = useMyTourAnswers(() => tourPolls.value.map((t) => t.id), () => me.value)
-const tourNeedsMe = computed(() => tourPolls.value.filter((t) => !isCurrent(myTours.value[t.id] ?? undefined, t) || myTours.value[t.id]?.answer === 'later'))
+const tourNeedsMe = computed(() => tourPolls.value.filter((t) => tourNeedsAnswer(myTours.value[t.id] ?? undefined, t)))
 const loading = computed(() => !peopleReady.value || polls.value.some((g) => !(g.id in mine.value)) || tourPolls.value.some((t) => !(t.id in myTours.value)))
 const needsMe = computed(() => polls.value.filter((g) => needsAnswer(g, mine.value[g.id])))
 const booked = computed(() => live.value.filter((g) => g.performers?.includes(me.value) || (!!me.value && g.soundTech === me.value)))
@@ -101,7 +102,10 @@ function ago(g: { call?: { openedAt: number } }) {
       <p v-if="loading" class="muted">Loading…</p>
       <template v-else>
         <InquiryCard v-for="i in owedReplies" :id="i.id" :key="i.id" :inquiry="i" />
-        <TourPollCard v-for="t in tourNeedsMe" :key="t.id" :tour="t" :me="me" :name-of="nameOf" :asked-by="askedBy(t)" :ago="ago(t)" />
+        <template v-for="t in tourNeedsMe" :key="t.id">
+          <TourRunsCard v-if="hasRuns(t)" :tour="t" :mine="myTours[t.id] ?? undefined" :asked-by="askedBy(t)" :ago="ago(t)" />
+          <TourPollCard v-else :tour="t" :me="me" :name-of="nameOf" :asked-by="askedBy(t)" :ago="ago(t)" />
+        </template>
         <PollCard v-for="g in needsMe" :key="g.id" :gig="g" :all-gigs="gigs" :me="me" :name-of="nameOf" :seat="seat" :asked-by="askedBy(g)" :ago="ago(g)" />
         <RehearsalAsk v-for="g in rehearsalAsks" :key="`rehearsals-${g.id}`" :gig="g" :people="people" :today="now" />
         <RequestCard v-for="t in requests" :id="t.id" :key="t.id" :task="t" :all-gigs="gigs" />

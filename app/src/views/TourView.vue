@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { arrayUnion, deleteField, doc, onSnapshot, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { arrayUnion, deleteField, doc, onSnapshot, runTransaction, serverTimestamp, updateDoc, where } from 'firebase/firestore'
 import AppHeader from '@/components/AppHeader.vue'
 import DateBlock from '@/components/DateBlock.vue'
 import LineupDial from '@/components/LineupDial.vue'
@@ -9,11 +9,13 @@ import SubFinder from '@/components/SubFinder.vue'
 import TourAnswerCard from '@/components/TourAnswerCard.vue'
 import TourFacts from '@/components/TourFacts.vue'
 import TourForm from '@/components/TourForm.vue'
+import TourRuns from '@/components/TourRuns.vue'
+import TourRunsEditor from '@/components/TourRunsEditor.vue'
 import TourStrip from '@/components/TourStrip.vue'
 import { db } from '@/lib/firebase'
-import { usePeople } from '@/lib/db'
+import { useCollection, usePeople } from '@/lib/db'
 import { LINEUP_SIZE, rankSubs, whatsappLink, type Answer } from '@/lib/call'
-import { gigId, newGig } from '@/lib/gigs'
+import { gigId, newGig, type Gig } from '@/lib/gigs'
 import { pollAsked } from '@/lib/people'
 import { myPersonId } from '@/lib/poll'
 import {
@@ -26,11 +28,17 @@ import {
   daysFor,
   fromDraft,
   gaps,
+  hasRuns,
   isCurrent,
   openTourCall,
   pickLineup,
   planDays,
+  runDays,
+  runNumber,
+  runOf,
+  runShows,
   shortDate,
+  sortedRuns,
   toDraft,
   tourMessage,
   tourState,
@@ -39,6 +47,7 @@ import {
   type Tour,
   type TourAnswerValue,
   type TourDayKind,
+  type TourRun,
 } from '@/lib/tour'
 import { logTourEvent, useTourAnswers, type AnswerExtra } from '@/lib/tourPoll'
 import { useAuth } from '@/stores/auth'
@@ -71,7 +80,16 @@ const me = computed(() => myPersonId(auth.access?.person, auth.email, people.val
 const members = computed(() => pollAsked(people.value).singers)
 const isSub = (pid: string) => byId.value.get(pid)?.status === 'sub'
 
-const { answers, answer: saveAnswer } = useTourAnswers(id, tour, () => auth.email, nameOf)
+const { answers, answer: saveAnswer, answerRun: saveRunAnswer } = useTourAnswers(id, tour, () => auth.email, nameOf)
+const { rows: tourGigs } = useCollection<Gig>('gigs', where('tour', '==', id))
+const gigsById = computed(() => new Map(tourGigs.value.map((g) => [g.id, g])))
+const runTour = computed(() => !!tour.value && hasRuns(tour.value))
+const dayGroups = computed(() => {
+  const t = tour.value
+  if (!t) return []
+  if (!hasRuns(t)) return [{ label: '', days: t.days }]
+  return sortedRuns(t).map((r, i) => ({ label: `Run ${i + 1}`, days: runDays(t, r) }))
+})
 
 const cover = computed(() => (tour.value ? coverage(tour.value, answers.value) : []))
 const shows = computed(() => cover.value.filter((d) => d.kind === 'show'))
@@ -135,9 +153,21 @@ function answer(personId: string, value: TourAnswerValue | null, extra: AnswerEx
   return act(done, () => saveAnswer(personId, value, extra))
 }
 
+function answerRun(personId: string, run: TourRun, value: 'in' | 'no' | null) {
+  const n = tour.value ? runNumber(tour.value, run) : 0
+  const done = personId !== me.value ? `${firstName(personId)}'s answer is saved.` : value === 'in' ? `You're in for run ${n}.` : value === 'no' ? 'Got it. The band will look for a sub.' : 'Saved.'
+  return act(done, () => saveRunAnswer(personId, run, value))
+}
+
 function subSaid(personId: string, value: Answer, dates: string[]) {
   const t = tour.value
   if (!t) return
+  if (hasRuns(t)) {
+    const runs = [...new Set(dates.map((d) => runOf(t, d)).filter((r): r is TourRun => !!r))]
+    return act(`${firstName(personId)}'s answer is saved.`, async () => {
+      for (const r of runs) await saveRunAnswer(personId, r, value === 'yes' ? 'in' : 'no')
+    })
+  }
   const had = daysFor(answers.value[personId], t) ?? []
   if (value !== 'yes') {
     const left = had.filter((d) => !dates.includes(d))
@@ -170,8 +200,21 @@ function commit() {
   })
 }
 
-async function writeLineup(patch: Record<string, unknown>, picked: Record<string, string[]>) {
-  const linked = (tour.value?.days ?? []).filter((d) => d.gig)
+function commitRun(run: TourRun) {
+  const t = tour.value
+  if (!t) return
+  const dates = new Set(runShows(t, run).map((d) => d.date))
+  const picked = Object.fromEntries(Object.entries(lineup.value).filter(([date]) => dates.has(date)))
+  const n = runNumber(t, run)
+  return act(`The lineup for run ${n} is set.`, async () => {
+    const runs = (t.runs ?? []).map((r) => (r.id === run.id ? { ...r, committed: true } : r))
+    await writeLineup({ runs, lineup: { ...(t.lineup ?? {}), ...picked } }, picked, (d) => dates.has(d))
+    await logTourEvent(id, 'call', `set the lineup for run ${n}`, auth.email)
+  })
+}
+
+async function writeLineup(patch: Record<string, unknown>, picked: Record<string, string[]>, only: (date: string) => boolean = () => true) {
+  const linked = (tour.value?.days ?? []).filter((d) => d.gig && only(d.date))
   await runTransaction(db, async (tx) => {
     const found = await Promise.all(linked.map((d) => tx.get(doc(db, 'gigs', d.gig!))))
     tx.update(tourRef(), patch)
@@ -222,7 +265,7 @@ function makeGig(date: string) {
 function saveEdit() {
   const t = tour.value
   if (!t) return
-  const fields = fromDraft(draft.value)
+  const fields = hasRuns(t) ? { ...fromDraft(draft.value), start: t.start, end: t.end } : fromDraft(draft.value)
   const moved = datesChanged(t, fields)
   const kept = new Set(planDays(fields.start, fields.end).map((d) => d.date))
   const stranded = t.days.filter((d) => d.gig && !kept.has(d.date))
@@ -275,6 +318,20 @@ async function copyLink() {
         </div>
       </section>
 
+      <TourRuns
+        v-if="runTour"
+        :tour="tour"
+        :answers="answers"
+        :me="me"
+        :can-answer="asked && tour.stage === 'planning'"
+        :gigs="gigsById"
+        :busy="busy"
+        :is-manager="auth.isManager"
+        :people="everyone.map((p) => ({ id: p.id, name: p.name, sub: p.sub }))"
+        @answer="answerRun"
+        @commit="commitRun"
+      />
+
       <section v-if="!tour.call" class="card">
         <h2>Who's coming?</h2>
         <template v-if="auth.isManager">
@@ -292,17 +349,19 @@ async function copyLink() {
             <span v-if="waitingText && state !== 'committed'" class="muted">{{ waitingText }}</span>
           </div>
         </div>
-        <TourStrip :cover="cover" :name-of="nameOf" :me="me" />
-        <p class="muted small">Tap a day to see who's there. Show days need {{ LINEUP_SIZE }}; the dial on each day fills as people say yes.</p>
+        <template v-if="!runTour">
+          <TourStrip :cover="cover" :name-of="nameOf" :me="me" />
+          <p class="muted small">Tap a day to see who's there. Show days need {{ LINEUP_SIZE }}; the dial on each day fills as people say yes.</p>
+        </template>
 
         <TourAnswerCard
-          v-if="asked && tour.stage === 'planning'"
+          v-if="!runTour && asked && tour.stage === 'planning'"
           :mine="answers[me]"
           :tour="tour"
           :busy="busy"
           @answer="(value, extra) => answer(me, value, extra)"
         />
-        <p v-else-if="asked && tour.stage === 'committed'" class="mine">
+        <p v-else-if="!runTour && asked && tour.stage === 'committed'" class="mine">
           <span class="label">You</span> {{ answerText(answers[me], tour) }}
         </p>
 
@@ -327,7 +386,7 @@ async function copyLink() {
         />
       </section>
 
-      <section v-if="tour.call && auth.isManager && tour.stage === 'planning'" class="card commit">
+      <section v-if="!runTour && tour.call && auth.isManager && tour.stage === 'planning'" class="card commit">
         <h2>Commit the lineup</h2>
         <template v-if="state === 'holds'">
           <p>Every show day has {{ LINEUP_SIZE }}. Committing sets who sings each day, so flights can be booked.</p>
@@ -343,7 +402,7 @@ async function copyLink() {
         </p>
       </section>
 
-      <section v-if="tour.stage === 'committed'" class="card commit">
+      <section v-if="!runTour && tour.stage === 'committed'" class="card commit">
         <h2>The lineup is set</h2>
         <ul class="days">
           <li v-for="d in shows" :key="d.date"><span class="label">{{ shortDate(d.date) }}</span> {{ (tour.lineup?.[d.date] ?? []).map(firstName).join(', ') }}</li>
@@ -353,7 +412,7 @@ async function copyLink() {
         </div>
       </section>
 
-      <details v-if="tour.call" class="card everyone">
+      <details v-if="!runTour && tour.call" class="card everyone">
         <summary>Everyone's answers</summary>
         <p class="muted small">Record an answer someone gave in WhatsApp or by phone.</p>
         <ul class="answers">
@@ -372,11 +431,14 @@ async function copyLink() {
 
       <section v-if="auth.isManager" class="manage">
         <h2 class="section">Manage</h2>
+        <TourRunsEditor v-if="tour.stage !== 'cancelled'" :tour-id="id" :tour="tour" :busy="busy" @act="act" />
+
         <div class="card plan">
           <h3>Plan the days</h3>
           <p class="muted small">Mark which days are shows and where the band is. Make a show day into a gig once there's a venue.</p>
-          <ul class="plan-days">
-            <li v-for="d in tour.days" :key="d.date">
+          <ul v-for="g in dayGroups" :key="g.label" class="plan-days">
+            <li v-if="g.label" class="group">{{ g.label }}</li>
+            <li v-for="d in g.days" :key="d.date">
               <span class="when">{{ shortDate(d.date) }}</span>
               <select :value="d.kind" :aria-label="`${shortDate(d.date)} is a`" @change="saveDay(d.date, { kind: ($event.target as HTMLSelectElement).value as TourDayKind })">
                 <option v-for="(label, k) in dayKindLabels" :key="k" :value="k">{{ label }}</option>
@@ -392,8 +454,8 @@ async function copyLink() {
           <h3>The tour</h3>
           <button v-if="!editing" type="button" class="btn btn--ghost" @click="(draft = toDraft(tour)), (editing = true)">Edit dates, money and notes</button>
           <form v-else class="edit" @submit.prevent="saveEdit">
-            <TourForm v-model="draft" />
-            <p class="muted small">Moving the dates asks everyone to check their answer again{{ tour.stage === 'committed' ? ' and reopens the lineup' : '' }}.</p>
+            <TourForm v-model="draft" :runs="runTour" />
+            <p v-if="!runTour" class="muted small">Moving the dates asks everyone to check their answer again{{ tour.stage === 'committed' ? ' and reopens the lineup' : '' }}.</p>
             <div class="row">
               <button type="submit" class="btn" :disabled="busy">Save</button>
               <button type="button" class="btn btn--ghost" @click="editing = false">Cancel</button>
@@ -591,6 +653,12 @@ async function copyLink() {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.plan-days .group {
+  display: block;
+  margin-top: 8px;
+  font-weight: 700;
 }
 
 .plan-days li {

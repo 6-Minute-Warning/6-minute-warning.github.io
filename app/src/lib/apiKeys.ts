@@ -19,7 +19,7 @@ export interface ApiKey {
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 /** A new key: the prefix and 32 random bytes as 64 hex characters. */
-export function newKey(random: (bytes: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)) {
+export function newKey(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (b) => crypto.getRandomValues(b)) {
   return KEY_PREFIX + hex(random(new Uint8Array(32)))
 }
 

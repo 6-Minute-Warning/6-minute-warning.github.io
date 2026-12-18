@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { MAX_TOUR_DAYS, spanDates, weekdays, type TourDraft } from '@/lib/tour'
 
 const draft = defineModel<TourDraft>({ required: true })
+defineProps<{ runs?: boolean }>()
 const dates = computed(() => spanDates(draft.value.start, draft.value.end))
 const tooLong = computed(() => !!draft.value.start && !!draft.value.end && dates.value.length >= MAX_TOUR_DAYS)
 const picker = (e: Event) => (e.target as HTMLInputElement).showPicker?.()
@@ -12,11 +13,11 @@ const picker = (e: Event) => (e.target as HTMLInputElement).showPicker?.()
   <fieldset>
     <legend>What and when</legend>
     <label>Name<input v-model.trim="draft.name" required maxlength="120" placeholder="SING! in Japan" /></label>
-    <div class="pair">
+    <div v-if="!runs" class="pair">
       <label>Leave<input v-model="draft.start" type="date" required @click="picker" /></label>
       <label>Back home<input v-model="draft.end" type="date" required :min="draft.start || undefined" @click="picker" /></label>
     </div>
-    <p v-if="dates.length" class="muted hint">
+    <p v-if="dates.length && !runs" class="muted hint">
       {{ dates.length }} days including travel, {{ weekdays(dates) }} of them weekdays.
       <span v-if="tooLong" class="error">Max {{ MAX_TOUR_DAYS }} days.</span>
     </p>
@@ -32,10 +33,10 @@ const picker = (e: Event) => (e.target as HTMLInputElement).showPicker?.()
     <label>Band pays for<input v-model.trim="draft.covered" maxlength="200" placeholder="Flights and hotels" /></label>
     <label>Singers pay for<input v-model.trim="draft.notCovered" maxlength="200" placeholder="Meals and a rail pass" /></label>
     <div class="pair">
-      <label>Pay per singer<input v-model="draft.perSinger" type="number" min="0" step="50" inputmode="numeric" placeholder="0" /></label>
+      <label v-if="!runs">Pay per singer<input v-model="draft.perSinger" type="number" min="0" step="50" inputmode="numeric" placeholder="0" /></label>
       <label>Commit by<input v-model="draft.commitBy" type="date" :max="draft.start || undefined" @click="picker" /></label>
     </div>
-    <p class="muted hint">Commit by is when flights get booked. Leave blank what you don't know yet.</p>
+    <p class="muted hint">{{ runs ? 'Pay is set on each run. ' : 'Commit by is when flights get booked. ' }}Leave blank what you don't know yet.</p>
     <label>Notes<textarea v-model="draft.notes" rows="3" maxlength="2000" placeholder="SING! collaboration and Hinton–Wanouchi cultural exchange"></textarea></label>
   </fieldset>
 </template>

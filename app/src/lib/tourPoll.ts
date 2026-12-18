@@ -1,8 +1,8 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
-import { addDoc, collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc, type Timestamp, type Unsubscribe } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, serverTimestamp, setDoc, type Timestamp, type Unsubscribe } from 'firebase/firestore'
 import { db } from './firebase'
 import { useCollection } from './db'
-import type { Tour, TourAnswer, TourAnswerValue } from './tour'
+import { runNumber, type Tour, type TourAnswer, type TourAnswerValue, type TourRun } from './tour'
 
 type Stored = Omit<TourAnswer, 'at'> & { at: Timestamp | null }
 
@@ -33,6 +33,12 @@ export function answerWrite(value: TourAnswerValue, by: string, version: number,
   }
 }
 
+export function runAnswerWrite(run: TourRun, value: 'in' | 'no' | null, by: string, version: number, prev: TourAnswer | undefined) {
+  const entry = value ? { in: value === 'in', v: run.version } : null
+  if (prev?.answer !== 'runs') return { merge: false, data: { answer: 'runs', runs: entry ? { [run.id]: entry } : {}, by, version } }
+  return { merge: true, data: { answer: 'runs', runs: { [run.id]: entry ?? deleteField() }, by, version } }
+}
+
 export function useTourAnswers(tourId: string, tour: Readonly<Ref<Tour | null>>, by: () => string, nameOf: (id: string) => string) {
   const { rows, ready } = useCollection<Stored>(`tours/${tourId}/answers`)
   const answers = computed<Record<string, TourAnswer>>(() => Object.fromEntries(rows.value.map(({ id, ...a }) => [id, toAnswer(a)])))
@@ -47,7 +53,16 @@ export function useTourAnswers(tourId: string, tour: Readonly<Ref<Tour | null>>,
     await logTourEvent(tourId, 'answer', `${nameOf(personId)}: ${said}`, by())
   }
 
-  return { answers, answer, ready }
+  async function answerRun(personId: string, run: TourRun, value: 'in' | 'no' | null) {
+    const t = tour.value
+    if (!t) return
+    const { merge, data } = runAnswerWrite(run, value, by(), t.version, answers.value[personId])
+    await setDoc(doc(db, 'tours', tourId, 'answers', personId), { ...data, at: serverTimestamp() }, { merge })
+    const said = value === 'in' ? 'in' : value === 'no' ? "can't" : 'cleared'
+    await logTourEvent(tourId, 'answer', `${nameOf(personId)}: run ${runNumber(t, run)} ${said}`, by())
+  }
+
+  return { answers, answer, answerRun, ready }
 }
 
 export function useMyTourAnswers(tourIds: () => string[], me: () => string) {

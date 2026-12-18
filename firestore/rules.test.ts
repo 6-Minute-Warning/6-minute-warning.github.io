@@ -447,6 +447,20 @@ describe('tours', () => {
     await assertFails(setDoc(doc(db, 'tours/t1/answers/kyle'), { answer: 'all', by: 'member@example.com', at: serverTimestamp() }))
     await assertFails(setDoc(doc(as('stranger@example.com'), 'tours/t1/answers/kyle'), answer('all', {}, 'stranger@example.com')))
   })
+
+  it('a tour can be split into runs, answered one run at a time', async () => {
+    const manager = as('manager@example.com')
+    const run = { id: 'r1', leave: '2027-05-10', home: '2027-05-12', version: 1, driveOut: '', driveHome: '', hotels: 2, pay: 300, note: '' }
+    await assertSucceeds(updateDoc(doc(manager, 'tours/t1'), { runs: [run] }))
+    await assertFails(updateDoc(doc(manager, 'tours/t1'), { runs: 'r1' }))
+    const db = as('member@example.com')
+    await assertSucceeds(setDoc(doc(db, 'tours/t1/answers/kyle'), answer('runs', { runs: { r1: { in: true, v: 1 } } })))
+    await assertSucceeds(setDoc(doc(db, 'tours/t1/answers/kyle'), answer('runs', { runs: { r2: { in: false, v: 1 } } }), { merge: true }))
+    await assertSucceeds(setDoc(doc(db, 'tours/t1/answers/kyle'), answer('runs', { runs: {} })))
+    await assertFails(setDoc(doc(db, 'tours/t1/answers/kyle'), answer('runs')))
+    await assertFails(setDoc(doc(db, 'tours/t1/answers/kyle'), answer('all', { runs: { r1: { in: true, v: 1 } } })))
+    await assertFails(setDoc(doc(db, 'tours/t1/answers/kyle'), answer('runs', { runs: ['r1'] })))
+  })
 })
 
 describe('venues, presenters and to-dos', () => {

@@ -19,6 +19,19 @@ export interface TourDay {
 
 export type TourStage = 'planning' | 'committed' | 'cancelled'
 
+export interface TourRun {
+  id: string
+  leave: string
+  home: string
+  version: number
+  driveOut: string
+  driveHome: string
+  hotels: number
+  pay: number
+  note: string
+  committed?: boolean
+}
+
 export interface TourCall {
   openedBy: string
   openedAt: number
@@ -42,9 +55,15 @@ export interface Tour {
   stage: TourStage
   call?: TourCall
   lineup?: Record<string, string[]>
+  runs?: TourRun[]
 }
 
-export type TourAnswerValue = 'all' | 'some' | 'no' | 'later'
+export type TourAnswerValue = 'all' | 'some' | 'no' | 'later' | 'runs'
+
+export interface RunAnswer {
+  in: boolean
+  v: number
+}
 
 export interface TourAnswer {
   answer: TourAnswerValue
@@ -54,6 +73,7 @@ export interface TourAnswer {
   days?: string[]
   until?: string
   note?: string
+  runs?: Record<string, RunAnswer>
 }
 
 export type TourState = 'waiting' | 'short' | 'holds' | 'committed' | 'cancelled'
@@ -167,7 +187,107 @@ export function isCurrent(answer: TourAnswer | undefined, tour: Pick<Tour, 'vers
   return !!answer && answer.version === tour.version
 }
 
-export function daysFor(answer: TourAnswer | undefined, tour: Pick<Tour, 'version' | 'days'>): string[] | null {
+type Answerable = Pick<Tour, 'version' | 'days' | 'runs'>
+
+export const hasRuns = (tour: Pick<Tour, 'runs'>): tour is { runs: TourRun[] } => !!tour.runs?.length
+
+export function sortedRuns(tour: Pick<Tour, 'runs'>): TourRun[] {
+  return [...(tour.runs ?? [])].sort((a, b) => a.leave.localeCompare(b.leave))
+}
+
+export function runOf(tour: Pick<Tour, 'runs'>, date: string): TourRun | undefined {
+  return tour.runs?.find((r) => r.leave <= date && date <= r.home)
+}
+
+export function runNumber(tour: Pick<Tour, 'runs'>, run: TourRun) {
+  return sortedRuns(tour).findIndex((r) => r.id === run.id) + 1
+}
+
+export function runDays(tour: Pick<Tour, 'days'>, run: TourRun): TourDay[] {
+  return tour.days.filter((d) => run.leave <= d.date && d.date <= run.home)
+}
+
+export function runShows(tour: Pick<Tour, 'days'>, run: TourRun): TourDay[] {
+  return runDays(tour, run).filter((d) => d.kind === 'show')
+}
+
+export function runAnswer(answer: TourAnswer | undefined, run: TourRun): 'in' | 'no' | null {
+  const a = answer?.answer === 'runs' ? answer.runs?.[run.id] : undefined
+  if (!a || a.v !== run.version) return null
+  return a.in ? 'in' : 'no'
+}
+
+export function openRuns(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>): TourRun[] {
+  return sortedRuns(tour).filter((r) => !r.committed && runAnswer(answer, r) === null)
+}
+
+export function needsAnswer(answer: TourAnswer | undefined, tour: Answerable): boolean {
+  if (hasRuns(tour)) return openRuns(answer, tour).length > 0
+  return !isCurrent(answer, tour) || answer.answer === 'later'
+}
+
+export function planRuns(runs: TourRun[], existing: TourDay[] = []): Pick<Tour, 'runs' | 'days' | 'start' | 'end'> {
+  const sorted = [...runs].sort((a, b) => a.leave.localeCompare(b.leave))
+  const days = sorted.flatMap((r) => planDays(r.leave, r.home, existing))
+  return { runs: sorted, days, start: sorted[0]?.leave ?? '', end: sorted.reduce((e, r) => (r.home > e ? r.home : e), '') }
+}
+
+export function runsOverlap(runs: Pick<TourRun, 'leave' | 'home'>[]) {
+  const sorted = [...runs].sort((a, b) => a.leave.localeCompare(b.leave))
+  return sorted.some((r, i) => r.home < r.leave || (i > 0 && r.leave <= sorted[i - 1]!.home))
+}
+
+export function nextRunId(runs: Pick<TourRun, 'id'>[]) {
+  const n = runs.reduce((m, r) => Math.max(m, Number(r.id.replace(/\D/g, '')) || 0), 0)
+  return `r${n + 1}`
+}
+
+export function blankRun(id: string, leave: string, home: string): TourRun {
+  return { id, leave, home, version: 1, driveOut: '', driveHome: '', hotels: 0, pay: 0, note: '' }
+}
+
+export function myRunPay(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>) {
+  const runs = sortedRuns(tour)
+  const sum = (rs: TourRun[]) => rs.reduce((t, r) => t + (r.pay || 0), 0)
+  return { now: sum(runs.filter((r) => runAnswer(answer, r) === 'in')), open: sum(runs.filter((r) => runAnswer(answer, r) === null)) }
+}
+
+export function runTowns(tour: Pick<Tour, 'days'>, run: TourRun) {
+  return runShows(tour, run).map((d) => d.place).filter(Boolean).join(', ')
+}
+
+export function runList(ns: number[]) {
+  return ns.length === 1 ? `run ${ns[0]}` : `runs ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`
+}
+
+export function runNumbers(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>, want: 'in' | 'no' | null) {
+  return sortedRuns(tour).flatMap((r, i) => (runAnswer(answer, r) === want ? [i + 1] : []))
+}
+
+export function runPayText(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>) {
+  const { now, open } = myRunPay(answer, tour)
+  const cad = (n: number) => Math.round(n).toLocaleString('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 })
+  if (!now && !open) return ''
+  if (!open) return `Your pay for the tour: ${cad(now)}.`
+  return `Your pay for the tour: ${cad(now)} for the runs you're in now, or ${cad(now + open)} if you also do ${runList(runNumbers(answer, tour, null))}.`
+}
+
+export function dayAnswer(answer: TourAnswer | undefined, tour: Answerable, date: string): boolean | null {
+  if (hasRuns(tour)) {
+    const run = runOf(tour, date)
+    const a = run ? runAnswer(answer, run) : null
+    return a === null ? null : a === 'in'
+  }
+  const days = daysFor(answer, tour)
+  return days === null ? null : days.includes(date)
+}
+
+export function daysFor(answer: TourAnswer | undefined, tour: Answerable): string[] | null {
+  if (hasRuns(tour)) {
+    const runs = sortedRuns(tour)
+    if (runs.every((r) => runAnswer(answer, r) === null)) return null
+    return runs.filter((r) => runAnswer(answer, r) === 'in').flatMap((r) => runDays(tour, r).map((d) => d.date))
+  }
   if (!isCurrent(answer, tour)) return null
   if (answer.answer === 'all') return tour.days.map((d) => d.date)
   if (answer.answer === 'some') return tour.days.map((d) => d.date).filter((d) => answer.days?.includes(d))
@@ -175,17 +295,16 @@ export function daysFor(answer: TourAnswer | undefined, tour: Pick<Tour, 'versio
   return null
 }
 
-export function coverage(tour: Pick<Tour, 'version' | 'days' | 'call'>, answers: Record<string, TourAnswer>): DayCover[] {
+export function coverage(tour: Pick<Tour, 'version' | 'days' | 'call' | 'runs'>, answers: Record<string, TourAnswer>): DayCover[] {
   const ids = [...new Set([...(tour.call?.asked ?? []), ...Object.keys(answers)])]
   const byTime = (a: string, b: string) => (answers[a]?.at ?? 0) - (answers[b]?.at ?? 0)
-  const known = new Map(ids.map((id) => [id, daysFor(answers[id], tour)]))
   return tour.days.map((d) => {
     const cover: DayCover = { ...d, in: [], out: [], unknown: [], short: false }
     for (const id of ids) {
-      const days = known.get(id)
-      if (days === null || days === undefined) {
+      const said = dayAnswer(answers[id], tour, d.date)
+      if (said === null) {
         if (tour.call?.asked.includes(id)) cover.unknown.push(id)
-      } else if (days.includes(d.date)) cover.in.push(id)
+      } else if (said) cover.in.push(id)
       else cover.out.push(id)
     }
     cover.in.sort(byTime)
@@ -194,7 +313,7 @@ export function coverage(tour: Pick<Tour, 'version' | 'days' | 'call'>, answers:
   })
 }
 
-export function tourState(tour: Pick<Tour, 'stage' | 'version' | 'days' | 'call'>, answers: Record<string, TourAnswer>): TourState {
+export function tourState(tour: Pick<Tour, 'stage' | 'version' | 'days' | 'call' | 'runs'>, answers: Record<string, TourAnswer>): TourState {
   if (tour.stage === 'cancelled') return 'cancelled'
   if (tour.stage === 'committed') return 'committed'
   const shows = coverage(tour, answers).filter((d) => d.kind === 'show')
@@ -203,7 +322,7 @@ export function tourState(tour: Pick<Tour, 'stage' | 'version' | 'days' | 'call'
   return 'waiting'
 }
 
-export function pickLineup(tour: Pick<Tour, 'version' | 'days' | 'call'>, answers: Record<string, TourAnswer>, isSub: (id: string) => boolean): Record<string, string[]> {
+export function pickLineup(tour: Pick<Tour, 'version' | 'days' | 'call' | 'runs'>, answers: Record<string, TourAnswer>, isSub: (id: string) => boolean): Record<string, string[]> {
   return Object.fromEntries(
     coverage(tour, answers)
       .filter((d) => d.kind === 'show')
@@ -216,7 +335,7 @@ export interface Gap {
   dates: string[]
 }
 
-export function gaps(tour: Pick<Tour, 'version' | 'days' | 'call'>, answers: Record<string, TourAnswer>): Gap[] {
+export function gaps(tour: Pick<Tour, 'version' | 'days' | 'call' | 'runs'>, answers: Record<string, TourAnswer>): Gap[] {
   const short = coverage(tour, answers).filter((d) => d.short)
   return (tour.call?.asked ?? [])
     .map((person) => ({ person, dates: short.filter((d) => d.out.includes(person)).map((d) => d.date) }))
@@ -248,7 +367,18 @@ export function datesText(dates: string[]) {
   return runs.map((r) => (r.length === 1 ? shortDate(r[0]!) : spanText(r[0]!, r[r.length - 1]!).replace(/, \d{4}$/, ''))).join(', ')
 }
 
-export function answerText(answer: TourAnswer | undefined, tour: Pick<Tour, 'version' | 'days'>) {
+export function runsText(answer: TourAnswer | undefined, tour: Pick<Tour, 'runs'>) {
+  const [yes, no, open] = [runNumbers(answer, tour, 'in'), runNumbers(answer, tour, 'no'), runNumbers(answer, tour, null)]
+  const list = runList
+  if (!yes.length && !no.length) return 'Waiting'
+  return [yes.length ? `In for ${list(yes)}` : '', no.length ? `can't do ${list(no)}` : '', open.length ? `${list(open)} to answer` : '']
+    .filter(Boolean)
+    .join(' · ')
+    .replace(/^./, (c) => c.toUpperCase())
+}
+
+export function answerText(answer: TourAnswer | undefined, tour: Answerable) {
+  if (hasRuns(tour)) return runsText(answer, tour)
   if (!answer) return 'Waiting'
   if (!isCurrent(answer, tour)) return 'Dates changed'
   if (answer.answer === 'all') return 'All of it'
