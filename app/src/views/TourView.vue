@@ -16,6 +16,7 @@ import { db } from '@/lib/firebase'
 import { useCollection, usePeople } from '@/lib/db'
 import { LINEUP_SIZE, rankSubs, whatsappLink, type Answer } from '@/lib/call'
 import { gigId, newGig, type Gig } from '@/lib/gigs'
+import { grantRows, toCsv, toTsv } from '@/lib/export'
 import { pollAsked } from '@/lib/people'
 import { myPersonId } from '@/lib/poll'
 import {
@@ -283,6 +284,21 @@ function saveEdit() {
   })
 }
 
+const grant = computed(() => (tour.value ? grantRows(tour.value, gigsById.value) : []))
+
+function downloadCsv() {
+  const t = tour.value
+  if (!t) return
+  const url = URL.createObjectURL(new Blob([toCsv(grant.value)], { type: 'text/csv' }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${gigId(t.name, t.start)}-shows.csv` })
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+async function copyTable() {
+  await toast.run('Copied. Paste it into a spreadsheet.', () => navigator.clipboard.writeText(toTsv(grant.value)))
+}
+
 async function copyLink() {
   await toast.run('Link copied.', () => navigator.clipboard.writeText(link.value))
 }
@@ -432,6 +448,15 @@ async function copyLink() {
       <section v-if="auth.isManager" class="manage">
         <h2 class="section">Manage</h2>
         <TourRunsEditor v-if="tour.stage !== 'cancelled'" :tour-id="id" :tour="tour" :busy="busy" @act="act" />
+
+        <div class="card">
+          <h3>For grants and reports</h3>
+          <p class="muted small">Every show with its date, community, presenter, venue, time{{ runTour ? ', run' : '' }}, fee and status. {{ grant.length - 1 }} {{ grant.length === 2 ? 'show' : 'shows' }}.</p>
+          <div class="row">
+            <button type="button" class="btn btn--ghost" :disabled="grant.length < 2" @click="downloadCsv">Download spreadsheet</button>
+            <button type="button" class="btn btn--ghost" :disabled="grant.length < 2" @click="copyTable">Copy table</button>
+          </div>
+        </div>
 
         <div class="card plan">
           <h3>Plan the days</h3>
@@ -663,7 +688,7 @@ async function copyLink() {
 
 .plan-days li {
   display: grid;
-  grid-template-columns: 64px 96px minmax(0, 1fr) 84px;
+  grid-template-columns: 52px 84px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }
