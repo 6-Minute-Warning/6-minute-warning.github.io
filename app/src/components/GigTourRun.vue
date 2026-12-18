@@ -21,7 +21,7 @@ const stop = onSnapshot(
 )
 onUnmounted(stop)
 
-const { answers, answerRun, ready } = useTourAnswers(props.tourId, tour, () => auth.email, props.nameOf)
+const { answers, answerRun } = useTourAnswers(props.tourId, tour, () => auth.email, props.nameOf)
 const run = computed(() => (tour.value && hasRuns(tour.value) ? runOf(tour.value, props.date) : undefined))
 const n = computed(() => (tour.value && run.value ? runNumber(tour.value, run.value) : 0))
 const shows = computed(() => (tour.value && run.value ? runShows(tour.value, run.value) : []))
@@ -44,7 +44,7 @@ async function answer(r: TourRun, value: 'in' | 'no') {
     <section v-if="asked" class="card whole">
       <h2>You answer for the whole run</h2>
       <p class="muted small">Run {{ n }}<template v-if="runTowns(tour, run)">: {{ runTowns(tour, run) }}</template>. The band books it as one trip: you're in for every show on it, or none.</p>
-      <RunAnswer :run="run" :n="n" :shows="shows.length" :mine="answers[me]" :busy="busy || !ready" :on-lineup="onRunLineup(tour, run, me)" @answer="(v) => answer(run!, v)" />
+      <RunAnswer :run="run" :n="n" :shows="shows.length" :mine="answers[me]" :busy="busy" :on-lineup="onRunLineup(tour, run, me)" @answer="(v) => answer(run!, v)" />
     </section>
   </template>
   <RouterLink v-else :to="`/tours/${tourId}`" class="back">Part of a tour →</RouterLink>

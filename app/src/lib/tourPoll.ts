@@ -54,7 +54,7 @@ export function useTourAnswers(tourId: string, tour: Readonly<Ref<Tour | null>>,
 
   async function answerRun(personId: string, run: TourRun, value: 'in' | 'no' | null) {
     const t = tour.value
-    if (!t) return
+    if (!t || (value === null && !answers.value[personId]?.runs?.[run.id])) return
     await setDoc(doc(db, 'tours', tourId, 'answers', personId), { ...runAnswerWrite(run, value, by(), t.version), at: serverTimestamp() }, { merge: true })
     const said = value === 'in' ? 'in' : value === 'no' ? "can't" : 'cleared'
     await logTourEvent(tourId, 'answer', `${nameOf(personId)}: run ${runNumber(t, run)} ${said}`, by())
