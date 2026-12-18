@@ -348,6 +348,10 @@ export function shortDate(date: string) {
   return date ? fmt(date, { month: 'short', day: 'numeric' }) : 'No date'
 }
 
+export function dayText(date: string) {
+  return date ? `${fmt(date, { weekday: 'short' }).replace('.', '')} ${shortDate(date)}` : 'No date'
+}
+
 export function spanText(start: string, end: string) {
   if (!start) return 'Dates not set'
   const year = fmt(end || start, { year: 'numeric' })

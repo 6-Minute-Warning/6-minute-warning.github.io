@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DateBlock from '@/components/DateBlock.vue'
 import RunAnswer from '@/components/RunAnswer.vue'
 import { LINEUP_SIZE } from '@/lib/call'
 import { money } from '@/lib/db'
 import type { GigRow } from '@/lib/gigs'
-import { coverage, openRuns, runAnswer, runDays, runList, runNumbers, runPayText, runShows, runTowns, shortDate, sortedRuns, type Tour, type TourAnswer, type TourRun } from '@/lib/tour'
+import { coverage, dayText, openRuns, runAnswer, runDays, runList, runNumbers, runPayText, runShows, runTowns, shortDate, sortedRuns, type Tour, type TourAnswer, type TourRun } from '@/lib/tour'
 
 const props = defineProps<{
   tour: Tour
@@ -36,7 +36,11 @@ const shows = computed(() => runShows(props.tour, run.value))
 const cover = computed(() => new Map(coverage(props.tour, props.answers).map((d) => [d.date, d])))
 const full = computed(() => shows.value.length > 0 && shows.value.every((d) => !cover.value.get(d.date)?.short))
 
-const day = (date: string) => `${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' }).replace('.', '')} ${shortDate(date)}`
+const card = ref<HTMLElement | null>(null)
+const toRun = () => nextTick(() => card.value?.scrollIntoView({ block: 'start' }))
+onMounted(() => route.query.run && toRun())
+watch(() => route.query.run, (v) => v && toRun())
+
 const towns = (r: TourRun) => runTowns(props.tour, r) || 'Places not set'
 const nights = (k: number) => `${k} hotel ${k === 1 ? 'night' : 'nights'}`
 const word = (r: TourRun) => {
@@ -68,15 +72,15 @@ function gigOf(date: string) {
     <div class="picker">
       <label for="run-pick">Run <span v-if="canAnswer" class="muted small">· {{ answered }} of {{ runs.length }} answered</span></label>
       <select id="run-pick" :value="n" @change="$router.replace({ query: { run: ($event.target as HTMLSelectElement).value } })">
-        <option v-for="(r, i) in runs" :key="r.id" :value="i + 1">Run {{ i + 1 }} · {{ shortDate(r.leave) }} · {{ towns(r) }}{{ canAnswer || r.committed ? ` · ${word(r)}` : '' }}</option>
+        <option v-for="(r, i) in runs" :key="r.id" :value="i + 1">Run {{ i + 1 }} · {{ shortDate(runShows(tour, r)[0]?.date ?? r.leave) }} · {{ towns(r) }}{{ canAnswer || r.committed ? ` · ${word(r)}` : '' }}</option>
       </select>
     </div>
 
-    <article class="card run">
+    <article ref="card" class="card run">
       <header class="head">
-        <h2>{{ shows.length > 1 ? `${day(shows[0]!.date)} – ${day(shows[shows.length - 1]!.date)}` : shows.length ? day(shows[0]!.date) : `Run ${n}` }}</h2>
+        <h2>{{ shows.length > 1 ? `${dayText(shows[0]!.date)} – ${dayText(shows[shows.length - 1]!.date)}` : shows.length ? dayText(shows[0]!.date) : `Run ${n}` }}</h2>
         <span class="muted small">
-          Away {{ day(run.leave) }} – {{ day(run.home) }} · {{ runDays(tour, run).length }} days<template v-if="run.hotels"> · {{ nights(run.hotels) }}</template><template v-if="run.pay"> · you earn {{ money(Math.round(run.pay)) }}</template>
+          Away {{ dayText(run.leave) }} – {{ dayText(run.home) }} · {{ runDays(tour, run).length }} days<template v-if="run.hotels"> · {{ nights(run.hotels) }}</template><template v-if="run.pay"> · you earn {{ money(Math.round(run.pay)) }}</template>
         </span>
         <span v-if="run.driveOut" class="muted small">↗ {{ run.driveOut }}</span>
       </header>
@@ -160,6 +164,7 @@ function gigOf(date: string) {
 }
 
 .run {
+  scroll-margin-top: 12px;
   display: grid;
   gap: 14px;
   min-width: 0;

@@ -2,11 +2,19 @@
 import { computed } from 'vue'
 import { orderBy, where } from 'firebase/firestore'
 import DateBlock from '@/components/DateBlock.vue'
-import { today, useCollection } from '@/lib/db'
-import { spanText, type Tour } from '@/lib/tour'
+import TourRunRows from '@/components/TourRunRows.vue'
+import { today, useCollection, usePeople } from '@/lib/db'
+import { myPersonId } from '@/lib/poll'
+import { useMyTourAnswers } from '@/lib/tourPoll'
+import { useAuth } from '@/stores/auth'
+import { hasRuns, spanText, type Tour } from '@/lib/tour'
 
 const { rows, error } = useCollection<Tour>('tours', where('end', '>=', today()), orderBy('end'))
 const tours = computed(() => [...rows.value].sort((a, b) => a.start.localeCompare(b.start)))
+const auth = useAuth()
+const { people } = usePeople()
+const me = computed(() => myPersonId(auth.access?.person, auth.email, people.value))
+const mine = useMyTourAnswers(() => tours.value.filter(hasRuns).map((t) => t.id), () => me.value)
 const stageText = { planning: 'Planning', committed: 'Committed', cancelled: 'Called off' } as const
 </script>
 
@@ -24,6 +32,7 @@ const stageText = { planning: 'Planning', committed: 'Committed', cancelled: 'Ca
           </span>
           <span class="chip" :class="t.stage === 'committed' ? 'chip--ok' : t.stage === 'cancelled' ? 'chip--bad' : 'chip--warn'">{{ stageText[t.stage] }}</span>
         </RouterLink>
+        <TourRunRows v-if="hasRuns(t)" class="runrows" :tour="t" :mine="mine[t.id]" :asked="!!t.call?.asked.includes(me) && t.stage === 'planning'" />
       </li>
     </ul>
   </section>
@@ -62,5 +71,10 @@ const stageText = { planning: 'Planning', committed: 'Committed', cancelled: 'Ca
   flex: 1;
   gap: 2px;
   min-width: 0;
+}
+
+.runrows {
+  margin-left: 62px;
+  padding-bottom: 8px;
 }
 </style>

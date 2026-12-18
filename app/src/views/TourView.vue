@@ -321,7 +321,7 @@ async function copyLink() {
           <DateBlock :date="tour.start" />
           <h1>{{ tour.name }}</h1>
         </div>
-        <TourFacts :tour="tour" />
+        <TourFacts v-if="!runTour" :tour="tour" />
       </header>
 
       <section v-if="showShare && tour.call" class="card share">
@@ -347,6 +347,11 @@ async function copyLink() {
         @answer="answerRun"
         @commit="commitRun"
       />
+
+      <section v-if="runTour" class="card about">
+        <h2>About the tour</h2>
+        <TourFacts :tour="tour" />
+      </section>
 
       <section v-if="!tour.call" class="card">
         <h2>Who's coming?</h2>
