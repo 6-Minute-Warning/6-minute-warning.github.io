@@ -120,6 +120,15 @@ describe('refusals', () => {
   it('refuses a gig the app could not open', () => fails({ action: 'set', path: 'gigs/g1', data: { name: 'No date' }, reason: 'x' }, 400))
   it('refuses a tour that ends before it starts', () =>
     fails({ action: 'set', path: 'tours/t', data: { name: 'T', start: '2027-05-10', end: '2027-05-01', days: [] }, reason: 'x' }, 400))
+  it('refuses runs the app could not open', async () => {
+    const tour = (runs: unknown) => ({ action: 'set', path: 'tours/t', data: { name: 'T', start: '2027-05-01', end: '2027-05-10', days: [], runs }, reason: 'x' })
+    const r = (id: string, leave: string, home: string) => ({ id, leave, home, version: 1 })
+    await fails(tour([{ id: 'r1', home: '2027-05-02', version: 1 }]), 400)
+    await fails(tour([r('r1', '2027-05-01', '2027-05-03'), r('r2', '2027-05-03', '2027-05-05')]), 400)
+    await fails(tour([r('r1', '2027-05-01', '2027-05-02'), r('r1', '2027-05-04', '2027-05-05')]), 400)
+    await fails(tour([{ ...r('r1', '2027-05-01', '2027-05-02'), version: 0 }]), 400)
+    await run(tour([r('r1', '2027-05-01', '2027-05-02'), r('r2', '2027-05-08', '2027-05-10')]))
+  })
   it('never changes the event log', async () => {
     await run({ action: 'set', path: 'events/e1', data: { gig: 'g1', kind: 'created' }, reason: 'Log' })
     await fails({ action: 'set', path: 'events/e1', data: { gig: 'g1', kind: 'edited' }, reason: 'Log' }, 409)

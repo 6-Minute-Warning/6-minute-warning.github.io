@@ -208,7 +208,7 @@ service cloud.firestore {
 
     function validTour() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['name', 'start', 'end', 'rough', 'places', 'days', 'version', 'covered', 'notCovered', 'perSinger', 'commitBy', 'notes', 'stage', 'call', 'lineup', 'createdAt', 'createdBy', 'calendarEventId'])
+      return d.keys().hasOnly(['name', 'start', 'end', 'rough', 'places', 'days', 'version', 'covered', 'notCovered', 'perSinger', 'commitBy', 'notes', 'stage', 'call', 'lineup', 'createdAt', 'createdBy', 'calendarEventId', 'runs'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 120
         && isDate(d.start) && isDate(d.end) && d.start <= d.end
         && d.rough is bool
@@ -219,13 +219,16 @@ service cloud.firestore {
         && d.stage in ['planning', 'committed', 'cancelled']
         && (!('call' in d) || validTourCall(d.call))
         && (!('lineup' in d) || d.lineup is map)
-        && (!('calendarEventId' in d) || d.calendarEventId is string);
+        && (!('calendarEventId' in d) || d.calendarEventId is string)
+        && (!('runs' in d) || (d.runs is list && d.runs.size() <= 20));
     }
 
     function validTourAnswer() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['answer', 'by', 'at', 'version', 'days', 'until', 'note'])
-        && d.answer in ['all', 'some', 'no', 'later']
+      return d.keys().hasOnly(['answer', 'by', 'at', 'version', 'days', 'until', 'note', 'runs'])
+        && d.answer in ['all', 'some', 'no', 'later', 'runs']
+        && (d.answer == 'runs') == ('runs' in d)
+        && (!('runs' in d) || (d.runs is map && d.runs.size() <= 20))
         && (d.answer == 'some') == ('days' in d)
         && (!('days' in d) || (d.days is list && d.days.size() > 0 && d.days.size() <= 62))
         && (d.answer == 'later') == ('until' in d)

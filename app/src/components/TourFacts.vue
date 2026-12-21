@@ -10,6 +10,7 @@ const shows = computed(() => props.tour.days.filter((d) => d.kind === 'show').le
 const travel = computed(() => props.tour.days.filter((d) => d.kind === 'travel').length)
 const off = computed(() => weekdays(dates.value))
 const left = computed(() => daysLeft(props.tour.commitBy, today()))
+const runPay = computed(() => (props.tour.runs ?? []).reduce((t, r) => t + (r.pay || 0), 0))
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 </script>
 
@@ -41,7 +42,8 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
     </div>
     <div>
       <dt>You earn</dt>
-      <dd><strong>{{ tour.perSinger ? money(tour.perSinger) : 'Not set yet' }}</strong></dd>
+      <dd v-if="runPay"><strong>{{ money(Math.round(runPay)) }}</strong><span class="muted"> if you do all {{ tour.runs?.length }} runs</span></dd>
+      <dd v-else><strong>{{ tour.perSinger ? money(tour.perSinger) : 'Not set yet' }}</strong></dd>
     </div>
     <div v-if="tour.commitBy" :class="{ soon: left !== null && left <= 14 }">
       <dt>Commit by</dt>

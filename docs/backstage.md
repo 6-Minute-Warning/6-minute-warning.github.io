@@ -243,8 +243,8 @@ node tools/calendar-import.mts apply plan.json
 | `gigs/{id}` | name, date, dateOptions, time, venue, presenter, stage, notes, contact{name,email,phone}, money{fee,deposit,paid,merch,perSinger}, contract, performers, soundTech, sets, outfit, call{…}, rehearsals{needed,note,by,at,lineupKey}, createdAt, createdBy, via | create, update, delete; send `rehearsals.at` in `now` |
 | `gigs/{id}/answers/{person}` | answer (yes, no, later), until, by, at; or dates{day: answer}, times | answer for a singer; name them in `by` and send `at` in `now` |
 | `gigs/{id}/expenses/{id}` | kind, description, amount, by, at | create, update, delete; send `at` in `now` |
-| `tours/{id}` | name, start, end, rough, places, days, version, covered, notCovered, perSinger, commitBy, notes, stage, call, lineup, createdAt, createdBy | create, update, delete |
-| `tours/{id}/answers/{person}` | answer (all, some, no, later), days, until, note, version, by, at | as gig answers |
+| `tours/{id}` | name, start, end, runs (each `{ id, leave, home, version, driveOut, driveHome, hotels, pay, note, committed? }`, at most 20, no overlaps), rough, places, days, version, covered, notCovered, perSinger, commitBy, notes, stage, call, lineup, createdAt, createdBy | create, update, delete |
+| `tours/{id}/answers/{person}` | answer (all, some, no, later, runs), runs (`{ [runId]: { in, v } }` when answer is runs; `v` is the run version answered), days, until, note, version, by, at | as gig answers |
 | `rehearsals/{id}` | date, start, end, place, address, gigs, notes, calendarEventId, createdBy, createdAt | create, update, delete |
 | `rehearsals/{id}/replies/{person}` | answer (yes, no), by, at | as gig answers |
 | `people/{id}` | name, status, part, phone, emails, voice, jobs, covers | create, update, delete |
